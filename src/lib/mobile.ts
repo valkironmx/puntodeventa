@@ -222,6 +222,35 @@ export const opsSchema = z.array(opSchema).max(500)
 export type Op = z.infer<typeof opSchema>
 const ref = z.object({ sale_id: uuid.optional(), sale_client_id: uuid.optional() })
 
+/**
+ * Devolución hecha sin conexión sobre una venta que también se hizo sin conexión:
+ * cambia el número local de la venta por el real y busca cada partida por nombre y precio.
+ */
+async function linkLocalReturn(payload: Record<string, unknown>, businessId: string) {
+  const p = payload as { fn?: string; args?: any[] }
+  const d = p.args?.[0]
+  if (p.fn !== 'registerReturnAction' || !d || !String(d.sale_id ?? '').startsWith('local:')) return
+  const client = String(d.sale_id).slice(6)
+  const [r] = await sql`select result->>'sale_id' as id from public.mobile_ops where client_id = ${client} and business_id = ${businessId}`
+  if (!r?.id) throw new Error('La venta de esta devolución todavía no se sube')
+  const rows = await sql`select i.id, i.title, i.qty, i.line_total,
+      coalesce((select sum(x.qty) from public.sale_return_items x where x.sale_item_id = i.id), 0) as returned
+    from public.sale_items i where i.sale_id = ${r.id}`
+  const left = new Map(rows.map((x) => [x.id as string, Number(x.qty) - Number(x.returned)]))
+  const unit = (total: unknown, qty: unknown) => Math.round((Number(total) / Math.max(Number(qty), 0.001)) * 100)
+  d.sale_id = r.id
+  d.items = (d.items ?? []).map((it: any) => {
+    if (!String(it.sale_item_id).startsWith('local:')) return it
+    const q = Number(it.qty)
+    const want = unit(it.line_total, it.of)
+    const row = rows.find((x) => x.title === it.title && unit(x.line_total, x.qty) === want && (left.get(x.id) ?? 0) >= q - 0.0005)
+      ?? rows.find((x) => x.title === it.title && (left.get(x.id) ?? 0) >= q - 0.0005)
+    if (!row) throw new Error(`No se encontró ${it.title} en la venta para devolverlo`)
+    left.set(row.id, (left.get(row.id) ?? 0) - q)
+    return { sale_item_id: row.id, qty: it.qty }
+  })
+}
+
 async function resolveSale(tx: Tx, p: z.infer<typeof ref>): Promise<string> {
   if (p.sale_id) return p.sale_id
   if (p.sale_client_id) {
@@ -332,6 +361,7 @@ export async function applyOps(sessionCtx: Ctx, ops: Op[]) {
     if (op.kind === 'action') {
       try {
         const [done] = await sql`select result from public.mobile_ops where client_id = ${op.id}`
+        if (!done) await linkLocalReturn(op.payload, ctx.business.id as string)
         const data = done ? done.result : await (op.as ? actorStore.run(ctx.uid, () => callAction(op.payload)) : callAction(op.payload))
         if (!done) await sql`insert into public.mobile_ops (client_id, user_id, business_id, kind, result) values (${op.id}, ${ctx.uid}, ${ctx.business.id}, 'action', ${JSON.stringify(data ?? null)}::text::jsonb) on conflict do nothing`
         results.push({ id: op.id, ok: true, data })

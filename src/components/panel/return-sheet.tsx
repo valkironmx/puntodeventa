@@ -77,7 +77,8 @@ export function ReturnSheet({ saleId, items, refundable, products = [], rate = 1
     if (problem || !reason) return
     const base = {
       sale_id: saleId, reason, reason_text: reason === 'other' ? text.trim() : '', restock,
-      items: avail.filter((i) => (qty[i.id] ?? 0) > 0).map((i) => ({ sale_item_id: i.id, qty: String(qty[i.id]) })),
+      // Venta hecha sin conexión: el servidor la reconoce por nombre y precio al subirla
+      items: avail.filter((i) => (qty[i.id] ?? 0) > 0).map((i) => ({ sale_item_id: i.id, qty: String(qty[i.id]), ...(i.id.startsWith('local:') ? { title: i.title, line_total: i.line_total, of: i.qty } : {}) })),
     }
     const msg = exchange
       ? diff > 0 ? `Cambio registrado · cobra ${centsMoney(diff)}` : diff < 0 ? `Cambio registrado · regresa ${centsMoney(-diff)}` : 'Cambio registrado'

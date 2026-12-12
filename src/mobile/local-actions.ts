@@ -201,6 +201,31 @@ const R: Record<string, (s: Snap, a: any[], op: { id: string; at: string; user?:
     })
   },
   markNotificationsReadAction(s) { s.unread = 0 },
+  // Devolución o cambio: se marca lo devuelto en la venta (también en ventas aún no subidas)
+  registerReturnAction(s, [d]) {
+    const items: any[] = d?.items ?? []
+    const mark = (list: any[] | undefined, sale: any) => {
+      if (!list) return 0
+      let value = 0
+      for (const it of items) {
+        const idx = String(it.sale_item_id).startsWith('local:') ? Number(String(it.sale_item_id).split(':')[2]) : -1
+        const row = idx >= 0 ? list[idx] : list.find((x: any) => x.id === it.sale_item_id)
+        if (!row) continue
+        row.returned = String(+(num(row.returned) + num(it.qty)).toFixed(3))
+        value += num(row.line_total) * num(it.qty) / Math.max(num(row.qty), 0.001)
+      }
+      if (sale) {
+        const refund = d.exchange || d.refund == null ? value : num(d.refund)
+        sale.returned = str2(num(sale.returned) + refund)
+        sale.returns = num(sale.returns) + 1
+      }
+      return value
+    }
+    const sale = (s.sales ?? []).find((x: any) => x.id === d?.sale_id)
+    if (sale) mark(sale.items, sale)
+    const pg = pages(s)[`venta:${d?.sale_id}`]
+    if (pg) { mark(pg.items, null); pg.sale.returned = sale?.returned ?? pg.sale.returned }
+  },
   decideAppointmentAction(s, [id, decision]) { apptStatus(s, id, decision === 'accept' ? 'confirmed' : 'rejected') },
   setAppointmentStatusAction(s, [id, status]) { apptStatus(s, id, status) },
 }

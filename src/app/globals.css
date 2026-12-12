@@ -1821,3 +1821,7 @@ body,.screen{font-family:'App Sans',system-ui,-apple-system,'Segoe UI',Roboto,sa
 .cat-i .rt-t{flex:1;min-width:0;display:flex;flex-direction:column}
 .cat-i small{color:var(--mut);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cat-i.on{border-color:var(--ink);background:#FFFBEA}
+.up-err{display:flex;flex-direction:column;gap:6px;background:#FDECEC;color:#9B1C1C;border:1px solid #F5C2C2;border-radius:12px;padding:12px;margin-bottom:12px;font-size:13.5px}
+.up-err b{display:flex;align-items:center;gap:6px}
+.up-err .rowbtn{margin-top:4px}
+.qline .ret-tag{display:inline-flex;align-items:center;gap:4px;color:#9B1C1C;font-weight:600;margin-top:2px}

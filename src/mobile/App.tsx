@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client'
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { Component, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Icon } from '@/components/icons'
 import { PaymentHistory, PaymentSheet } from '@/components/panel/payments'
 import { PreorderList, type PreorderRow } from '@/components/panel/preorder-list'
@@ -16,7 +16,7 @@ import * as V from '@/sections/views'
 import { money } from '@/lib/money'
 import { convertQuoteAction } from './actions-sales'
 import { getRoute, getRouteKey, go, subscribeRoute } from './router'
-import { discard, getState, login, logout, pinLogin, subscribe, sync } from './store'
+import { discard, getState, lastResults, login, logout, pinLogin, subscribe, sync } from './store'
 
 // Las páginas traen fotos como "/storage/…": aquí se cambian por la copia guardada en el teléfono (o la del servidor)
 function withPhotos<T>(v: T): T {
@@ -280,6 +280,28 @@ function MoreView() {
   )
 }
 
+/** Si una pantalla falla (por ejemplo, datos guardados de una versión anterior), muestra cómo actualizar en lugar de quedar en blanco */
+class ViewGuard extends Component<{ title: string; back?: string; children: ReactNode }, { err: boolean }> {
+  state = { err: false }
+  static getDerivedStateFromError() { return { err: true } }
+  componentDidCatch(e: unknown) { console.error(e) }
+  render() {
+    if (!this.state.err) return this.props.children
+    return (
+      <>
+        <AppBar back={this.props.back} title={this.props.title} />
+        <div className="scroll pad narrow">
+          <div className="cart-empty" style={{ paddingTop: 50 }}>
+            <span><Icon name="refresh" size={26} /></span><b>Hay que actualizar la información del teléfono</b>
+            <small>Esta pantalla tiene cambios nuevos. Sincroniza con conexión para verla.</small>
+            <button className="btn sm" style={{ marginTop: 14, width: 'auto', padding: '0 18px' }} onClick={async () => { await sync(); this.setState({ err: false }) }}>Sincronizar ahora</button>
+          </div>
+        </div>
+      </>
+    )
+  }
+}
+
 function NoData({ title, back }: { title: string; back?: string }) {
   return (
     <>
@@ -299,7 +321,7 @@ function View({ path, query }: { path: string; query: URLSearchParams }) {
   const snap = useStore().snap
   const pg = (snap.pages ?? {}) as Record<string, any>
   const manager = snap.user.role !== 'cashier'
-  const show = (data: any, el: (d: any) => ReactNode, title: string, back = '/app') => (data ? <>{el(withPhotos(data))}</> : <NoData title={title} back={back} />)
+  const show = (data: any, el: (d: any) => ReactNode, title: string, back = '/app') => (data ? <ViewGuard key={title} title={title} back={back}>{el(withPhotos(data))}</ViewGuard> : <NoData title={title} back={back} />)
   const seg = (base: string) => decodeURIComponent(path.slice(base.length))
   if (path === '/app/pos') return <PosView />
   if (path === '/app/sync') return <SyncView />
@@ -458,19 +480,26 @@ function VentasView({ filter: raw }: { filter: string }) {
 }
 
 function VentaDetail({ id }: { id: string }) {
-  const snap = useStore().snap
+  const st = useStore()
+  const snap = st.snap
   const toast = useToast()
   const [pay, setPay] = useState(false)
   const [ret, setRet] = useState(false)
   const tk = useRef<HTMLDivElement>(null)
   const s = (snap.sales ?? []).find((x: any) => x.id === id)
   const pre = (snap.preorders ?? []).find((x: any) => x.id === id)
-  if (!s && !pre) return <><AppBar back="/app/ventas" title="Venta" /><div className="scroll pad"><div className="empty">Esta venta ya no está en el teléfono.</div></div></>
+  // Una venta del teléfono que ya se subió cambia de número: se abre la venta ya subida
+  const opId = id.startsWith('local:') ? id.slice(6) : null
+  const uploaded = opId ? (lastResults[opId] as { sale_id?: string } | undefined)?.sale_id : undefined
+  useEffect(() => { if (!s && !pre && uploaded) go(`/app/ventas/${uploaded}`, true) }, [s, pre, uploaded])
+  if (!s && !pre) return <><AppBar back="/app/ventas" title="Venta" /><div className="scroll pad"><div className="empty">{uploaded ? 'Abriendo la venta…' : 'Esta venta ya no está en el teléfono.'}</div></div></>
+  const upErr = opId ? st.failed[opId] : undefined
   const rec = s ?? { ...pre, date: pre.deliveryAt, subtotal: pre.total, tax: '0', items: pre.items.map((i: any) => ({ ...i, unit_price: '0', line_total: '0' })) }
   const pct = Number(rec.total) > 0 ? Math.min(100, Math.round((Number(rec.paid) / Number(rec.total)) * 100)) : 0
   // Devolución o cambio: dueño o administrador, en ventas ya subidas que aún tengan algo por devolver
-  const retItems = s ? (s.items as any[]).filter((i) => i.id).map((i) => ({ id: i.id, title: i.title, qty: String(i.qty), returned: String(i.returned ?? 0), line_total: String(i.line_total), sale_unit: i.sale_unit, opts: i.opts ?? [] })) : []
-  const canReturn = !!s && !s.pending && s.status !== 'cancelled' && snap.user.role !== 'cashier' && retItems.some((i) => Number(i.qty) - Number(i.returned) > 0)
+  // Ventas aún no subidas: sus partidas se identifican por su lugar en la venta
+  const retItems = s ? (s.items as any[]).map((i, idx) => ({ ...i, id: i.id ?? (s.pending ? `${s.id}:${idx}` : null) })).filter((i) => i.id).map((i) => ({ id: i.id, title: i.title, qty: String(i.qty), returned: String(i.returned ?? 0), line_total: String(i.line_total), sale_unit: i.sale_unit, opts: i.opts ?? [] })) : []
+  const canReturn = !!s && s.status !== 'cancelled' && snap.user.role !== 'cashier' && retItems.some((i) => Number(i.qty) - Number(i.returned) > 0)
   const ticketSale: TicketSale = {
     folio: rec.folio, date: rec.date, items: rec.items, subtotal: rec.subtotal, tax: rec.tax, total: rec.total, payments: (rec.payments ?? []).map((p: any) => ({ method: p.method, amount: p.amount })),
     cash_received: rec.cashReceived ?? null, change: rec.change ?? null, balance: rec.balance,
@@ -480,7 +509,21 @@ function VentaDetail({ id }: { id: string }) {
     <>
       <AppBar back="/app/ventas" title={`Venta ${folio('V', rec.folio)}`} sub={rec.customer ?? 'Venta de mostrador'} />
       <div className="scroll pad narrow">
-        {rec.pending ? <div className="vbox"><Icon name="refresh" /> Guardada en el teléfono. Se sube sola cuando haya conexión.</div> : null}
+        {rec.pending ? (
+          upErr ? (
+            <div className="up-err">
+              <b><Icon name="alert" size={18} /> Esta venta no se pudo subir</b>
+              <span>{upErr}</span>
+              <div className="rowbtn">
+                <button className="btn sm" disabled={st.syncing} onClick={async () => { await sync(); toast(getState().failed[opId!] ? 'Sigue sin poder subirse' : 'Venta subida') }}><Icon name="refresh" size={15} /> {st.syncing ? 'Subiendo…' : 'Reintentar'}</button>
+                <button className="btn ghost sm" onClick={() => go('/app/sync')}>Ver respaldo</button>
+              </div>
+            </div>
+          ) : (
+            <div className="vbox"><Icon name="refresh" /> {st.online ? 'Subiendo al sistema… El folio se asigna al subirse.' : 'Guardada en el teléfono. Se sube sola cuando haya conexión.'}</div>
+          )
+        ) : null}
+
         <div className="bal">
           <small>{rec.status === 'cancelled' ? 'Venta cancelada' : Number(rec.balance) > 0 ? 'Falta por liquidar' : 'Venta liquidada'}</small>
           <div className="big">{money(rec.balance)}</div>
@@ -492,7 +535,8 @@ function VentaDetail({ id }: { id: string }) {
         <div className="box">
           {rec.items.map((i: any, k: number) => (
             <div className="qline" key={k}>
-              <div className="n"><b>{i.title}</b><small>{[`${qtyLabel(i.qty, i.sale_unit)}${Number(i.unit_price) ? ` × ${money(i.unit_price)}` : ''}`, ...(i.opts ?? []), i.notes].filter(Boolean).join(' · ')}</small></div>
+              <div className="n"><b>{i.title}</b><small>{[`${qtyLabel(i.qty, i.sale_unit)}${Number(i.unit_price) ? ` × ${money(i.unit_price)}` : ' · gratis por promoción'}`, ...(i.opts ?? []), i.notes].filter(Boolean).join(' · ')}</small>
+                {Number(i.returned) > 0 ? <small className="ret-tag"><Icon name="undo" size={12} /> {qtyLabel(i.returned, i.sale_unit)} devuelto{Number(i.returned) === 1 ? '' : 's'}</small> : null}</div>
               {Number(i.line_total) ? <div className="r"><b>{money(i.line_total)}</b></div> : null}
             </div>
           ))}
@@ -551,6 +595,7 @@ function CotizacionDetail({ id }: { id: string }) {
   )
 }
 
+const ACTION_LABEL: Record<string, string> = { registerReturnAction: 'Devolución o cambio', saveDealAction: 'Promoción', saveProductAction: 'Producto' }
 const KIND: Record<string, string> = { sale: 'Venta', payment: 'Abono', delivered: 'Entrega', preorder_update: 'Cambio en pedido', quote: 'Cotización', convert_quote: 'Cotización a venta' }
 function SyncView() {
   const s = useStore()
@@ -572,7 +617,7 @@ function SyncView() {
         {s.outbox.length ? <div className="sec">Movimientos por subir</div> : null}
         {s.outbox.map((o) => (
           <div className="box" key={o.id} style={{ padding: 12 }}>
-            <div className="kv"><span>{KIND[o.kind] ?? o.kind} · {fmtDateTime(o.at)}</span>{o.meta?.total ? <b>{money(o.meta.total)}</b> : o.payload.amount ? <b>{money(o.payload.amount)}</b> : null}</div>
+            <div className="kv"><span>{o.kind === 'action' ? (ACTION_LABEL[o.payload.fn] ?? 'Cambio en el panel') : KIND[o.kind] ?? o.kind} · {fmtDateTime(o.at)}</span>{o.meta?.total ? <b>{money(o.meta.total)}</b> : o.payload.amount ? <b>{money(o.payload.amount)}</b> : null}</div>
             {s.failed[o.id] ? (
               <>
                 <div className="hint" style={{ color: '#C53030' }}>No se pudo subir: {s.failed[o.id]}</div>

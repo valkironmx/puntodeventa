@@ -185,7 +185,7 @@ export function PromotionsView(p: P<typeof S.loadPromotions>) {
     <>
       <AppBar back="/app/negocio" title="Promociones" />
       <div className="scroll pad narrow">
-        <PromoTabs deals={<DealManager deals={p.deals} products={p.dealProducts} canDelete={p.canDelete} />}
+        <PromoTabs deals={<DealManager deals={p.deals ?? []} products={p.dealProducts ?? []} canDelete={p.canDelete} />}
           banners={<PromoManager businessId={p.businessId} canDelete={p.canDelete} item={p.item} promos={p.promos} products={p.products} />} />
       </div>
     </>
