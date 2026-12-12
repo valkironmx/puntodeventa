@@ -14,7 +14,7 @@ import { fmtDateTime, folio, qtyLabel } from '@/lib/format'
 import { money } from '@/lib/money'
 
 interface Sale { delivered_at: string | null; order_type: string; delivery_at: string | null; phone: string | null; notes: string | null; fields: { label: string; value: string }[]; id: string; folio: number; status: string; source: string; quoteFolio: number | null; customer: string | null; subtotal: string; tax: string; total: string; paid: string; balance: string; date: string; cash_received: string | null; change: string | null; cashier: string; returned?: string }
-interface Item { id?: string; returned?: string; list_price: string | null; title: string; qty: string; unit_price: string; line_total: string; sale_unit: string; opts: string[]; notes: string | null }
+interface Item { id?: string; returned?: string; list_price: string | null; deal?: boolean | null; title: string; qty: string; unit_price: string; line_total: string; sale_unit: string; opts: string[]; notes: string | null }
 type Ret = Parameters<typeof ReturnList>[0]['returns'][number]
 interface Pay { id: string; amount: string; method: string; note: string | null; by: string; date: string; initial: boolean }
 
@@ -66,7 +66,7 @@ export function SaleDetail({ sale, items, payments, ticket, canCancel, device, o
         <div className="box">
           {items.map((i, k) => (
             <div className="qline" key={k}>
-              <div className="n"><b>{i.title}{i.list_price != null ? <span className="special">Precio especial · antes {money(i.list_price)}</span> : null}</b><small>{[qtyLabel(i.qty, i.sale_unit) + ' × ' + money(i.unit_price), ...i.opts, i.notes].filter(Boolean).join(' · ')}</small>{Number(i.returned ?? 0) > 0 ? <span className="rt-tag"><Icon name="undo" size={12} /> Devuelto: {qtyLabel(i.returned as string, i.sale_unit)}</span> : null}</div>
+              <div className="n"><b>{i.title}{i.list_price != null ? <span className="special">{i.deal ? (Number(i.unit_price) === 0 ? 'Gratis por promoción' : 'Promoción') + ' · precio real ' : 'Precio especial · antes '}{money(i.list_price)}</span> : null}</b><small>{[qtyLabel(i.qty, i.sale_unit) + ' × ' + money(i.unit_price), ...i.opts, i.notes].filter(Boolean).join(' · ')}</small>{Number(i.returned ?? 0) > 0 ? <span className="rt-tag"><Icon name="undo" size={12} /> Devuelto: {qtyLabel(i.returned as string, i.sale_unit)}</span> : null}</div>
               <div className="r"><b>{money(i.line_total)}</b></div>
             </div>
           ))}

@@ -37,7 +37,7 @@ export async function registerSaleAction(input: SaleInput) {
     if (d.extra && new Date(d.extra.delivery_at).getTime() < Date.now() - 60 * 60 * 1000) throw new Error('La fecha de entrega ya pasó')
     return ctx.db(async (tx) => {
       const [r] = await tx`select public.register_pos_sale(${ctx.business.id}, ${JSON.stringify(d.items)}::text::jsonb, ${JSON.stringify(d.payments)}::text::jsonb,
-        ${d.cash_received}, ${d.customer_name}, ${d.order_type}, ${d.table_label}, ${d.appointment_id}, ${d.extra ? JSON.stringify(d.extra) : null}::text::jsonb) as r`
+        ${d.cash_received}, ${d.customer_name}, ${d.order_type}, ${d.table_label}, ${d.appointment_id}, ${JSON.stringify({ ...(d.extra ?? {}), deals: d.deals ?? [], at: d.at ?? null })}::text::jsonb) as r`
       return r.r as SaleResult
     })
   })

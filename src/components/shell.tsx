@@ -74,7 +74,7 @@ export function Shell(p: ShellProps) {
                   <div className="dgrp">Catálogo</div>
                   {item(close, '/app/catalogo', 'tag', p.catalogWord)}
                   {item(close, '/app/categorias', 'list', 'Categorías')}
-                  {item(close, '/app/promociones', 'image', 'Promociones')}
+                  {item(close, '/app/promociones', 'tag', 'Promociones')}
                   <div className="dgrp">Mi negocio</div>
                   {item(close, '/app/personalizar', 'palette', 'Personalizar')}
                   {item(close, '/app/qr', 'qr', 'Código QR')}

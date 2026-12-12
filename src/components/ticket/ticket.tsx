@@ -9,7 +9,7 @@ export interface TicketSettings {
 }
 export interface TicketSale {
   folio: number; date: string | Date
-  items: { title: string; qty: string | number; unit_price: string | number; list_price?: string | number | null; line_total: string | number; sale_unit: string; opts?: string[]; notes?: string | null }[]
+  items: { title: string; qty: string | number; unit_price: string | number; list_price?: string | number | null; deal?: boolean | null; line_total: string | number; sale_unit: string; opts?: string[]; notes?: string | null }[]
   subtotal: string | number; tax: string | number; total: string | number
   payments: { method: string; amount: string | number }[]; cash_received?: string | number | null; change?: string | number | null
   balance?: string | number | null
@@ -25,7 +25,10 @@ export function Ticket({ s, sale, business, cashier, device, qrUrl, qrLabel, tax
   const w80 = s.paper_width === 80
   const sub = [s.show_address ? s.address_text : null, s.show_phone ? s.phone_text : null].filter(Boolean)
   // Descuento por precios especiales (en centavos)
-  const discount = sale.items.reduce((a, it) => a + (it.list_price != null ? Math.max(0, Math.round((Number(it.list_price) - Number(it.unit_price)) * Number(it.qty) * 100)) : 0), 0)
+  const off = (it: TicketSale['items'][number]) => (it.list_price != null ? Math.max(0, Math.round((Number(it.list_price) - Number(it.unit_price)) * Number(it.qty) * 100)) : 0)
+  const discount = sale.items.reduce((a, it) => a + (it.deal ? 0 : off(it)), 0)
+  // Ahorro por 2x1, 3x2 y combos
+  const promoOff = sale.items.reduce((a, it) => a + (it.deal ? off(it) : 0), 0)
   return (
     <div className={`tk ${w80 ? 'w80' : ''} ${printable ? 'printable' : ''}`} style={{ width: w80 ? 302 : 219 }}>
       {s.show_logo ? (business.logo
@@ -49,7 +52,7 @@ export function Ticket({ s, sale, business, cashier, device, qrUrl, qrLabel, tax
       {sale.items.map((it, i) => (
         <div className="tk-it" key={i}>
           <span className="q">{qtyLabel(it.qty, it.sale_unit)}</span>
-          <span className="n">{it.title}<small>{moneyShort(it.unit_price)}{it.sale_unit === 'pieza' ? ' c/u' : ` /${it.sale_unit}`}{it.opts?.length ? ` · ${it.opts.join(', ')}` : ''}</small>{it.list_price != null && Number(it.list_price) !== Number(it.unit_price) ? <small>Precio especial · antes <s>{moneyShort(it.list_price)}</s></small> : null}{it.notes ? <small>{it.notes}</small> : null}</span>
+          <span className="n">{it.title}<small>{moneyShort(it.unit_price)}{it.sale_unit === 'pieza' ? ' c/u' : ` /${it.sale_unit}`}{it.opts?.length ? ` · ${it.opts.join(', ')}` : ''}</small>{it.list_price != null && Number(it.list_price) !== Number(it.unit_price) ? <small>{it.deal ? (Number(it.unit_price) === 0 ? 'Gratis por promoción' : 'Promoción') + ' · precio real ' : 'Precio especial · antes '}<s>{moneyShort(it.list_price)}</s></small> : null}{it.notes ? <small>{it.notes}</small> : null}</span>
           <b>{moneyShort(it.line_total)}</b>
         </div>
       ))}
@@ -57,6 +60,7 @@ export function Ticket({ s, sale, business, cashier, device, qrUrl, qrLabel, tax
         <div className="tk-sum">
           <div><span>Subtotal</span><span>{money(sale.subtotal)}</span></div>
           <div><span>IVA {taxRate}%</span><span>{money(sale.tax)}</span></div>
+          {promoOff > 0 ? <div><span>Ahorro en promociones</span><span>-{money(promoOff / 100)}</span></div> : null}
           {discount > 0 ? <div><span>Descuento</span><span>-{money(discount / 100)}</span></div> : null}
         </div>
       ) : <div style={{ height: 6 }} />}

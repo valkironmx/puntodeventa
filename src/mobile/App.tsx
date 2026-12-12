@@ -193,7 +193,7 @@ function Shell() {
                 <div className="dgrp">Catálogo</div>
                 {item(close, '/app/catalogo', 'tag', snap.business.catalogWord)}
                 {item(close, '/app/categorias', 'list', 'Categorías')}
-                {item(close, '/app/promociones', 'image', 'Promociones')}
+                {item(close, '/app/promociones', 'tag', 'Promociones')}
                 <div className="dgrp">Mi negocio</div>
                 {item(close, '/app/personalizar', 'palette', 'Personalizar')}
                 {item(close, '/app/qr', 'qr', 'Código QR')}
@@ -383,7 +383,7 @@ function PosView() {
   return (
     <Pos products={p.products} cats={p.cats} hasSession rate={p.rate} orderTypes={p.orderTypes} mode={p.mode} cashier={snap.user.name} device={snap.device}
       searchPh={p.searchPh} ticket={ticket} autoPrint={false} appointment={null} whatsapp={null} globalMode={p.globalMode} fieldSuggestions={p.fieldSuggestions} canQuote={snap.canQuote}
-      draftKey={`pos-draft:${snap.business.id}:${snap.user.id ?? snap.user.name}`} />
+      draftKey={`pos-draft:${snap.business.id}:${snap.user.id ?? snap.user.name}`} deals={p.deals ?? []} />
   )
 }
 

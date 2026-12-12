@@ -9,6 +9,8 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // Impresoras térmicas Bluetooth (ESC/POS)
+        registerPlugin(ThermalPrinterPlugin.class);
         super.onCreate(savedInstanceState);
         // El emulador de Android dibuja mal la app con aceleración gráfica (pantallas partidas al abrir menús o ventanas).
         // Solo ahí se dibuja por software; en teléfonos reales no cambia nada.

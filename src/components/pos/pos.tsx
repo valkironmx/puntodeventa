@@ -13,8 +13,14 @@ import { fmtDateTime, folio, qtyLabel, storageUrl, unitSuffix, waLink } from '@/
 import { ORDER_TYPE_LABELS } from '@/lib/mode-defaults'
 import { centsMoney, fromCents, toCents } from '@/lib/money'
 import { calcLine, sumLines, type TaxMode } from '@/lib/tax'
+import { applyNxm, dealTag, isLive, type Deal } from '@/lib/deals'
+import { printTicketBt, savedPrinter } from '@/lib/printer'
 
-interface Line { key: string; product_id: string | null; option_ids: string[]; title: string; unit: number; list?: number; qty: number; saleUnit: string; mode: TaxMode; opts: string[]; notes: string }
+interface Line { key: string; product_id: string | null; option_ids: string[]; title: string; unit: number; list?: number; qty: number; saleUnit: string; mode: TaxMode; opts: string[]; notes: string
+  /** Combo: oferta y opciones de cada producto que incluye */
+  deal_id?: string; components?: Record<string, string[]>; disc?: boolean; promo?: boolean }
+/** Promociones aplicadas a la cuenta: piezas gratis por partida (2x1, 3x2), combos y avisos */
+interface Promo { free: Record<string, { n: number; name: string }>; saving: number; warn: ReactNode }
 type Method = 'cash' | 'card' | 'transfer' | 'mixed'
 interface Disc { type: 'amount' | 'pct'; value: string }
 const KIND_LABEL = { sale: 'la venta', pre: 'el pedido', quote: 'la cotización' } as const
@@ -28,12 +34,14 @@ const isSingle = (g: PubGroup) => g.type === 'variant' || /tama|talla|opci/i.tes
 /** Opciones con las que entra un producto al tocarlo: la primera disponible de cada grupo de elegir uno, sin extras */
 const defaultOptions = (p: PubProduct) => p.groups.filter(isSingle).flatMap((g) => { const f = g.options.find((o) => !optOut(p, o)); return f ? [f] : [] })
 
-export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashier, device, searchPh, ticket, autoPrint, appointment, whatsapp, globalMode, fieldSuggestions, canQuote, draftKey }: {
+export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashier, device, searchPh, ticket, autoPrint, appointment, whatsapp, globalMode, fieldSuggestions, canQuote, draftKey, deals = [] }: {
   products: PubProduct[]; cats: { id: string; name: string }[]; hasSession: boolean; rate: number; orderTypes: string[]; mode: string
   cashier: string; device: string; searchPh: string; ticket: TicketInfo; autoPrint: boolean
   appointment: { id: string; productId: string | null; customer: string } | null; whatsapp: string | null; globalMode: TaxMode; fieldSuggestions: string[]; canQuote: boolean
   /** Dónde guardar la captura a medias de esta persona (carrito y datos del cobro) para no perderla al cambiar de perfil o cerrar la app. */
   draftKey?: string | null
+  /** Promociones 2x1/3x2 y combos (se activan solas según su horario) */
+  deals?: Deal[]
 }) {
   const router = useRouter()
   const toast = useToast()
@@ -63,15 +71,71 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
   }
   const desktop = useIsDesktop()
 
-  const list = useMemo(() => products.filter((p) => (cat === 'all' || p.category_id === cat) && p.name.toLowerCase().includes(q.toLowerCase())), [products, cat, q])
+  const list = useMemo(() => products.filter((p) => (cat === 'all' || cat === 'promos' || p.category_id === cat) && p.name.toLowerCase().includes(q.toLowerCase())), [products, cat, q])
   const [disc, setDisc] = useState<Disc>({ type: 'pct', value: '' })
-  const gross = sumLines(lines.map((l) => calcLine(l.unit, l.qty, l.mode, rate)))
+  // Reloj de las promociones: cada 20 s revisa cuáles siguen activas
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 20000); return () => clearInterval(t) }, [])
+  const at = useMemo(() => new Date(now), [now])
+  const liveIds = useMemo(() => new Set(deals.filter((d) => isLive(d, at)).map((d) => d.id)), [deals, at])
+  // 2x1 / 3x2: piezas gratis por partida (no aplica en cotizaciones)
+  const nxm = useMemo(() => (quote ? { free: {}, applied: [] } : applyNxm(lines.map((l) => ({ key: l.key, product_id: l.product_id, unit: l.unit, qty: l.qty, saleUnit: l.saleUnit, list: l.list, deal_id: l.deal_id })), deals, at)), [lines, deals, at, quote])
+  /** Separa las piezas gratis en su propia partida (precio 0) */
+  const split = (ls: Line[]): Line[] => ls.flatMap((l) => {
+    const f = nxm.free[l.key] ?? 0
+    if (!f) return [l]
+    const name = nxm.applied.find((a) => a.deal.items.some((i) => i.product_id === l.product_id))?.deal.name ?? 'Promoción'
+    const paid = l.qty - f
+    return [...(paid > 0 ? [{ ...l, qty: paid }] : []), { ...l, key: `${l.key}|free`, qty: f, unit: 0, list: l.list ?? l.unit, promo: true, notes: [l.notes, name].filter(Boolean).join(' · ') }]
+  })
+  const gross = sumLines(split(lines).map((l) => calcLine(l.unit, l.qty, l.mode, rate)))
   const discWanted = disc.type === 'amount' ? toCents(disc.value) : Math.round(gross.total * Math.min(100, Number(disc.value) || 0) / 100)
   const discCents = Math.max(0, Math.min(discWanted, gross.total))
   const factor = gross.total > 0 ? (gross.total - discCents) / gross.total : 1
   // Descuento general: se reparte en el precio de cada producto (queda como precio especial en el ticket)
-  const effLines: Line[] = discCents > 0 ? lines.map((l) => ({ ...l, unit: Math.round(l.unit * factor), list: l.list ?? l.unit })) : lines
+  const discLines: Line[] = discCents > 0 ? lines.map((l) => ({ ...l, unit: Math.round(l.unit * factor), list: l.list ?? l.unit, disc: l.list === undefined || !!l.deal_id })) : lines
+  const effLines: Line[] = split(discLines)
   const doc = sumLines(effLines.map((l) => calcLine(l.unit, l.qty, l.mode, rate)))
+  // Combos en la cuenta cuya promoción ya terminó
+  const expired = useMemo(() => [...new Set(lines.filter((l) => l.deal_id && !liveIds.has(l.deal_id)).map((l) => l.title))], [lines, liveIds])
+  const removeExpired = () => setLines((c) => c.filter((l) => !l.deal_id || liveIds.has(l.deal_id)))
+  // Aviso cuando una promoción que se estaba aplicando deja de estar activa
+  const prevApplied = useRef<string[]>([])
+  useEffect(() => {
+    const cur = nxm.applied.map((a) => a.deal.id)
+    const gone = prevApplied.current.filter((id) => !cur.includes(id) && !liveIds.has(id))
+    for (const id of gone) toast(`La promo "${deals.find((d) => d.id === id)?.name ?? ''}" ya no está activa`, true)
+    prevApplied.current = cur
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nxm])
+  const promo: Promo = {
+    free: Object.fromEntries(Object.entries(nxm.free).map(([k, n]) => [k, { n, name: nxm.applied.find((a) => a.deal.items.some((i) => i.product_id === lines.find((l) => l.key === k)?.product_id))?.deal.name ?? '' }])),
+    saving: nxm.applied.reduce((a, x) => a + x.saving, 0),
+    warn: expired.length ? (
+      <div className="pos-warn" role="alert"><Icon name="alert" size={18} /><span>{expired.length === 1 ? `La promo "${expired[0]}" ya no está activa.` : `Las promos ${expired.map((x) => `"${x}"`).join(', ')} ya no están activas.`}</span>
+        <button type="button" className="btn sm" onClick={removeExpired}>Quitar</button></div>
+    ) : null,
+  }
+  const liveCombos = useMemo(() => deals.filter((d) => d.kind === 'combo' && liveIds.has(d.id) && d.items.length > 0 && d.items.every((i) => products.some((p) => p.id === i.product_id))), [deals, liveIds, products])
+  const nxmTag = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const d of deals) if (d.kind === 'nxm' && liveIds.has(d.id)) for (const i of d.items) if (!m.has(i.product_id)) m.set(i.product_id, dealTag(d))
+    return m
+  }, [deals, liveIds])
+  const comboLine = (d: Deal): Line | null => {
+    let real = 0
+    const components: Record<string, string[]> = {}
+    const opts: string[] = []
+    for (const i of d.items) {
+      const p = products.find((x) => x.id === i.product_id)
+      if (!p) return null
+      const ch = defaultOptions(p)
+      components[p.id] = ch.map((o) => o.id)
+      real += (toCents(p.sale_price ?? p.price) + ch.reduce((a, o) => a + toCents(o.price_delta), 0)) * Number(i.qty)
+      opts.push(`${Number(i.qty)} × ${p.name}${ch.length ? ` (${ch.map((o) => o.label).join(', ')})` : ''}`)
+    }
+    return { key: `deal|${d.id}`, product_id: null, deal_id: d.id, components, option_ids: [], title: d.name, unit: toCents(d.price), list: real, qty: 1, saleUnit: 'pieza', mode: globalMode, opts, notes: '' }
+  }
   const extraDisc = gross.total - doc.total
   const dirty = lines.length > 0 && !done && !quoteDone
   const [confirmLeave, setConfirmLeave] = useState<{ kind?: 'sale' | 'pre' | 'quote'; href?: string } | null>(null)
@@ -168,9 +232,17 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  /** Manda el ticket a la impresora Bluetooth guardada en este teléfono */
+  const printNow = async (sale: TicketSale, folioN: number) => {
+    try {
+      const st = ticket.settings as TicketSettings & { open_cash_drawer?: boolean }
+      await printTicketBt(st, { ...sale, folio: folioN }, { business: ticket.business, cashier, device, qrUrl: ticket.qrUrl, qrLabel: ticket.qrLabel, taxRate: ticket.taxRate, drawer: !!st.open_cash_drawer && sale.payments.some((p) => p.method === 'cash') })
+    } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo imprimir', true) }
+  }
   const newSale = () => { setHold(false); setDone(null); setQuoteDone(null); setLines([]); setForm({}); setDisc({ type: 'pct', value: '' }); setPaying(false); setPreorder(false); setQuote(false); if (appointment) router.replace('/app/pos'); router.refresh() }
 
   const [kindMenu, setKindMenu] = useState(false)
+  const [catMenu, setCatMenu] = useState(false)
   const modeTabs = (cls: string) => (
           <div className={`pos-mode ${cls}`} role="tablist" aria-label="Tipo de registro">
             <button role="tab" aria-selected={!preorder && !quote} className={!preorder && !quote ? 'on' : ''} onClick={() => setKind('sale')}><Icon name="pos" size={16} /> <span className="pm-l">Nueva venta</span><span className="pm-v">Venta</span></button>
@@ -231,17 +303,39 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
         </button>
       ) : null}
       <div className="scroll">
-        <div className="chips">
+        <div className="chips pos-cats">
           <button className={`chip ${cat === 'all' ? 'on' : ''}`} onClick={() => setCat('all')}>Todos</button>
-          {cats.map((c) => <button key={c.id} className={`chip ${cat === c.id ? 'on' : ''}`} onClick={() => setCat(c.id)}>{c.name}</button>)}
+          {!quote && (liveCombos.length || nxmTag.size) ? <button className={`chip promo ${cat === 'promos' ? 'on' : ''}`} onClick={() => setCat('promos')}><Icon name="tag" size={14} /> Promos</button> : null}
+          {cats.length ? (
+            <button className={`chip cat-pick ${cat !== 'all' && cat !== 'promos' ? 'on' : ''}`} onClick={() => setCatMenu(true)} aria-haspopup="dialog">
+              <Icon name="list" size={14} /> {cats.find((c) => c.id === cat)?.name ?? 'Categorías'} <Icon name="chevD" size={14} />
+            </button>
+          ) : null}
         </div>
         <div className="tiles pad">
-          {list.map((p) => {
+          {(cat === 'all' || cat === 'promos') && !quote ? liveCombos.filter((d) => d.name.toLowerCase().includes(q.toLowerCase())).map((d) => {
+            const l = comboLine(d)
+            if (!l) return null
+            const n = lines.filter((x) => x.deal_id === d.id).reduce((a, x) => a + x.qty, 0)
+            return (
+              <button type="button" key={d.id} className={`tile combo ${n ? 'sel' : ''}`} onClick={() => push({ ...l })} style={{ textAlign: 'left', font: 'inherit' }}>
+                {n ? <span className="qb">{n}</span> : null}
+                <span className="tile-deal">Combo</span>
+                <Ph src={storageUrl(d.items[0]?.image ?? null)} name={d.name} />
+                <b>{d.name}</b>
+                <small className="tile-inc">{l.opts.map((o) => o.replace(/ \(.*\)$/, '')).join(' + ')}</small>
+                {l.list && l.list > l.unit ? <small className="tile-was">Precio real <s>{centsMoney(l.list, true)}</s></small> : null}
+                <span className="pp">{centsMoney(l.unit, true)}</span>
+              </button>
+            )
+          }) : null}
+          {list.filter((p) => cat !== 'promos' || nxmTag.has(p.id)).map((p) => {
             const n = qtyOf(p.id)
             return (
               <button type="button" key={p.id} className={`tile ${n ? 'sel' : ''} ${p.sold_out ? 'na' : ''}`} onClick={() => tap(p)} style={{ textAlign: 'left', font: 'inherit' }}>
                 {n ? <span className="qb">{p.sale_unit === 'pieza' ? n : qtyLabel(n, p.sale_unit)}</span> : null}
                 {p.show_in_catalog === false ? <span className="hid" title="Solo en sistema"><Icon name="eyeOff" size={12} /></span> : null}
+                {nxmTag.has(p.id) && !quote ? <span className="tile-deal">{nxmTag.get(p.id)}</span> : null}
                 <Ph src={storageUrl(p.images[0])} name={p.name} />
                 <b>{p.name}</b>
                 <span className="pp">{p.sold_out ? 'Agotado' : `${centsMoney(toCents(p.sale_price ?? p.price) + defaultOptions(p).reduce((a, o) => a + toCents(o.price_delta), 0), true)}${unitSuffix(p.sale_unit)}`}</span>
@@ -252,6 +346,25 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
         </div>
       </div>
 
+      {catMenu ? (
+        <Sheet title="Categorías" onClose={() => setCatMenu(false)}>
+          <div className="cat-list">
+            <button type="button" className={`cat-i ${cat === 'all' ? 'on' : ''}`} onClick={() => { setCat('all'); setCatMenu(false) }}>
+              <span className="rt-t"><b>Todos</b><small>{products.length} activos</small></span>{cat === 'all' ? <Icon name="check" size={18} /> : null}
+            </button>
+            {cats.map((c) => {
+              const ps = products.filter((p) => p.category_id === c.id)
+              if (!ps.length) return null
+              return (
+                <button type="button" key={c.id} className={`cat-i ${cat === c.id ? 'on' : ''}`} onClick={() => { setCat(c.id); setCatMenu(false) }}>
+                  <span className="rt-t"><b>{c.name}</b><small>{ps.length} activo{ps.length === 1 ? '' : 's'} · {ps.slice(0, 3).map((p) => p.name).join(', ')}{ps.length > 3 ? '…' : ''}</small></span>
+                  {cat === c.id ? <Icon name="check" size={18} /> : <Icon name="chevR" size={16} />}
+                </button>
+              )
+            })}
+          </div>
+        </Sheet>
+      ) : null}
       {optFor ? <OptionSheet p={optFor} onClose={() => setOptFor(null)} onPick={(chosen) => { const p = optFor; setOptFor(null); addProduct(p, chosen) }} /> : null}
       {qtyFor ? <QtySheet info={qtyFor} onClose={() => setQtyFor(null)} onOk={(qty) => {
         const { p, option_ids, opts, unit } = qtyFor
@@ -286,15 +399,18 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
         </div>
       ) : null}
       {!quote && ((desktop && lines.length > 0) || (!desktop && paying)) && !done ? (
-        <PaySheet key={preorder ? 'pre' : 'sale'} optionable={optionable} onOptions={editOptions} inline={desktop} preorder={preorder} lines={lines} setLines={setLines} doc={doc} rate={rate} disc={disc} setDisc={setDisc} gross={gross.total} extraDisc={extraDisc} orderTypes={orderTypes} mode={mode} busy={busy}
+        <PaySheet key={preorder ? 'pre' : 'sale'} promo={promo} optionable={optionable} onOptions={editOptions} inline={desktop} preorder={preorder} lines={lines} setLines={setLines} doc={doc} rate={rate} disc={disc} setDisc={setDisc} gross={gross.total} extraDisc={extraDisc} orderTypes={orderTypes} mode={mode} busy={busy}
           defaultName={appointment?.customer ?? ''} fieldSuggestions={fieldSuggestions} onClose={() => setPaying(false)}
           initial={form.pay} onForm={(pay) => setForm((f) => ({ ...f, pay }))}
           onPay={async (p) => {
+            if (expired.length) return toast(`La promo "${expired[0]}" ya no está activa. Quítala de la cuenta.`, true)
             const payments = p.payments.map((x) => ({ method: x.method, amount: fromCents(x.amount) }))
             const cashPaid = p.payments.find((x) => x.method === 'cash')?.amount ?? 0
             const r = await run(registerSaleAction({
-              items: effLines.map((l) => ({ product_id: l.product_id, option_ids: l.option_ids, title: l.title, unit_price: fromCents(l.unit), qty: String(l.qty), notes: l.notes,
-                ...(l.list !== undefined && l.product_id ? { unit_override: fromCents(l.unit) } : {}) })),
+              items: discLines.map((l) => ({ product_id: l.product_id, option_ids: l.option_ids, title: l.title, unit_price: fromCents(l.unit), qty: String(l.qty), notes: l.notes,
+                ...(l.deal_id ? { deal_id: l.deal_id, components: l.components, unit_override: fromCents(l.unit) } : l.list !== undefined && l.product_id ? { unit_override: fromCents(l.unit) } : {}),
+                ...(l.disc && !l.deal_id ? { disc: true } : {}), ...(nxm.free[l.key] ? { free: nxm.free[l.key] } : {}) })),
+              deals: nxm.applied.map((a) => a.deal.id), at: new Date().toISOString(),
               payments, cash_received: cashPaid > 0 ? fromCents(p.received) : null,
               customer_name: p.name || null, order_type: p.orderType as 'mostrador', table_label: p.table || null, appointment_id: appointment?.id ?? null,
               extra: preorder ? { preorder: true, delivery_at: p.deliveryAt, phone: p.phone, notes: p.notes, custom_fields: p.fields } : null,
@@ -306,13 +422,18 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
               cash_received: cashPaid > 0 ? fromCents(p.received) : null, change: r.change,
               balance: preorder ? fromCents(toCents(r.total) - paid) : null,
               preorder: preorder ? { customer: p.name, phone: p.phone, deliveryAt: p.deliveryAt, notes: p.notes, fields: p.fields } : null,
-              items: effLines.map((l) => ({ title: l.title, qty: l.qty, unit_price: fromCents(l.unit), list_price: l.list !== undefined ? fromCents(l.list) : null,
+              items: effLines.map((l) => ({ title: l.title, qty: l.qty, unit_price: fromCents(l.unit), list_price: l.list !== undefined ? fromCents(l.list) : null, deal: !!l.deal_id || !!l.promo,
                 line_total: fromCents(calcLine(l.unit, l.qty, l.mode, rate).total), sale_unit: l.saleUnit, opts: l.opts, notes: l.notes })),
             }
             setDone({ r, sale })
-            let web = false
-            try { web = localStorage.getItem('impresion-web') === '1' } catch { /* */ }
-            if (autoPrint && web) setTimeout(() => window.print(), 150)
+            // Impresora Bluetooth del teléfono: el ticket sale en cuanto se registra la venta
+            const bt = savedPrinter()
+            if (bt) { if (bt.auto) void printNow(sale, Number(r.folio)) }
+            else {
+              let web = false
+              try { web = localStorage.getItem('impresion-web') === '1' } catch { /* */ }
+              if (autoPrint && web) setTimeout(() => window.print(), 150)
+            }
           }} />
       ) : null}
 
@@ -331,7 +452,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
           ) : null}
           {Number(done.r.change) > 0 ? <div style={{ fontWeight: 800 }}>Cambio: {centsMoney(toCents(done.r.change))}</div> : null}
           <div className="rowbtn" style={{ width: '100%', marginTop: 26 }}>
-            <button className="btn ghost sm" onClick={() => { setHold(true); window.print() }}><Icon name="printer" size={16} /> Reimprimir</button>
+            <button className="btn ghost sm" onClick={() => { setHold(true); if (savedPrinter()) void printNow(done.sale, Number(done.r.folio)); else window.print() }}><Icon name="printer" size={16} /> {savedPrinter() ? 'Imprimir' : 'Reimprimir'}</button>
             <button className="btn ghost sm" onClick={() => { setHold(true); if (tkRef.current) exportJpg(tkRef.current, `ticket-${folio('V', done.r.folio)}.jpg`, true).catch(() => toast('No se pudo generar la imagen', true)) }}><Icon name="download" size={16} /> Ticket JPG</button>
             <a className="btn ghost sm" target="_blank" rel="noopener noreferrer" onClick={() => setHold(true)}
               href={waLink(null, `${ticket.business.name}\nFolio ${folio('V', done.r.folio)}\n${done.sale.items.map((i) => `${qtyLabel(i.qty, i.sale_unit)} × ${i.title} — ${centsMoney(toCents(i.line_total), true)}`).join('\n')}\nTotal: ${centsMoney(toCents(done.r.total))}\n¡Gracias por su compra!`)}>
@@ -438,8 +559,8 @@ interface DraftForm { pay?: PayForm; quote?: Partial<QuoteForm> }
 
 function money2(v: string) { return /^\d*\.?\d{0,2}$/.test(v) }
 
-function PaySheet({ inline, preorder, lines, setLines, doc, rate, disc, setDisc, gross, extraDisc, orderTypes, mode, busy, defaultName, fieldSuggestions, onClose, onPay, initial = {}, onForm, optionable, onOptions }: {
-  optionable?: Set<string>; onOptions?: (key: string) => void
+function PaySheet({ inline, preorder, lines, setLines, doc, rate, disc, setDisc, gross, extraDisc, orderTypes, mode, busy, defaultName, fieldSuggestions, onClose, onPay, initial = {}, onForm, optionable, onOptions, promo }: {
+  optionable?: Set<string>; onOptions?: (key: string) => void; promo?: Promo
   inline?: boolean; preorder: boolean; lines: Line[]; setLines: (f: (c: Line[]) => Line[]) => void; doc: { subtotal: number; iva: number; total: number }; rate: number
   disc: Disc; setDisc: (d: Disc) => void; gross: number; extraDisc: number
   orderTypes: string[]; mode: string; busy: boolean; defaultName: string; fieldSuggestions: string[]
@@ -474,7 +595,9 @@ function PaySheet({ inline, preorder, lines, setLines, doc, rate, disc, setDisc,
   const received = recv === '' ? cashDue : toCents(recv)
   const change = received - cashDue
   const nProducts = lines.reduce((a, l) => a + (l.saleUnit === 'pieza' ? l.qty : 1), 0)
-  const discount = lines.reduce((a, l) => a + (l.list !== undefined ? Math.round((l.list - l.unit) * l.qty) : 0), 0)
+  const discount = lines.reduce((a, l) => a + (l.list !== undefined && !l.deal_id ? Math.round((l.list - l.unit) * l.qty) : 0), 0)
+  // Ahorro por promociones: combos (precio real − precio combo) y piezas gratis
+  const promoSave = lines.reduce((a, l) => a + (l.deal_id && l.list !== undefined ? Math.max(0, Math.round((l.list - l.unit) * l.qty)) : 0), 0) + (promo?.saving ?? 0)
   const step = (key: string, d: number) => setLines((c) => c.flatMap((l) => { if (l.key !== key) return [l]; const q = +(l.qty + d).toFixed(3); return q > 0 ? [{ ...l, qty: q }] : [] }))
   const note = (key: string, v: string) => setLines((c) => c.map((l) => (l.key === key ? { ...l, notes: v } : l)))
   const applyPrice = (key: string) => {
@@ -505,6 +628,7 @@ function PaySheet({ inline, preorder, lines, setLines, doc, rate, disc, setDisc,
 
   const linesJsx = (
     <>
+      {promo?.warn}
       {lines.map((l) => (
         <div className="citem" key={l.key} style={{ flexWrap: 'wrap' }}>
           <div style={{ minWidth: 0, flex: 1 }}>
@@ -515,8 +639,10 @@ function PaySheet({ inline, preorder, lines, setLines, doc, rate, disc, setDisc,
               </button>
             ) : null}
             <small>{[...(l.product_id && optionable?.has(l.product_id) ? [] : l.opts), `${centsMoney(l.unit, true)}${unitSuffix(l.saleUnit)}`].join(' · ')}</small>
-            <span className="price" style={{ fontSize: 13.5 }}>{centsMoney(calcLine(l.unit, l.qty, l.mode, rate).total)}</span>
-            {l.list !== undefined ? <span className="special">Precio especial · antes {centsMoney(l.list, true)}</span> : null}
+            <span className="price" style={{ fontSize: 13.5 }}>{centsMoney(calcLine(l.unit, l.qty - (promo?.free[l.key]?.n ?? 0), l.mode, rate).total)}</span>
+            {l.deal_id ? <span className="pos-deal"><Icon name="tag" size={12} /> Combo · precio real <s>{centsMoney(l.list ?? l.unit, true)}</s>{(l.list ?? 0) > l.unit ? <em>Ahorra {centsMoney(((l.list ?? 0) - l.unit) * l.qty, true)}</em> : null}</span>
+              : l.list !== undefined ? <span className="special">Precio especial · antes {centsMoney(l.list, true)}</span> : null}
+            {promo?.free[l.key] ? <span className="pos-deal"><Icon name="tag" size={12} /> {promo.free[l.key].n} gratis · {promo.free[l.key].name}<em>−{centsMoney(calcLine(l.unit, promo.free[l.key].n, l.mode, rate).total, true)}</em></span> : null}
           </div>
           <button className="ibtn sm" title="Cambiar precio" aria-label={`Cambiar precio de ${l.title}`} onClick={() => { setEditing(l.key); setPriceDraft(fromCents(l.unit)) }}><Icon name="edit" size={14} /></button>
           <div className="stp">
@@ -588,6 +714,7 @@ function PaySheet({ inline, preorder, lines, setLines, doc, rate, disc, setDisc,
     <div className="tot" style={{ marginTop: 6 }}>
       <div><span>Subtotal</span><b>{centsMoney(doc.subtotal)}</b></div>
       <div><span>IVA {rate}%</span><b>{centsMoney(doc.iva)}</b></div>
+      {promoSave > 0 ? <div className="tot-promo"><span><Icon name="tag" size={13} /> Ahorro por promociones</span><b>−{centsMoney(promoSave)}</b></div> : null}
       {discount > 0 ? <div><span>Precio especial</span><b style={{ color: '#C53030' }}>−{centsMoney(discount)}</b></div> : null}
       {extraDisc > 0 ? <div><span>Descuento{disc.type === 'pct' ? ` ${Number(disc.value)}%` : ''}</span><b style={{ color: '#C53030' }}>−{centsMoney(extraDisc)}</b></div> : null}
       <div className="big"><span>Total</span><b>{centsMoney(doc.total)}</b></div>

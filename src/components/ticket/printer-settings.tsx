@@ -3,8 +3,9 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { saveTicketAction } from '@/app/actions/business'
 import { Icon } from '@/components/icons'
-import { Seg, SwRow, useAction } from '@/components/ui'
+import { Seg, SwRow, useAction, useToast } from '@/components/ui'
 import { Ticket, type TicketSettings } from './ticket'
+import { canBluetooth, listDevices, printTest, savePrinter, savedPrinter, type BtDevice, type BtPrinter } from '@/lib/printer'
 import { SAMPLE } from './ticket-designer'
 
 type T = { settings: TicketSettings & { auto_print: boolean; open_cash_drawer: boolean }; business: { name: string; logo: string | null }; qrUrl: string; qrLabel: string; taxRate: number }
@@ -21,10 +22,7 @@ export function PrinterSettings({ t, cashier, device }: { t: T; cashier: string;
         <div className="prn"><span className="qi"><Icon name="printer" /></span><div><b>Impresora de este equipo</b><small>Navegador · impresoras USB instaladas</small></div></div>
         <div className="hint">En la web se imprime con el cuadro de impresión del navegador a {s.paper_width} mm. Elige tu impresora térmica y “sin márgenes”.</div>
       </div>
-      <div className="box">
-        <div className="prn"><span className="qi"><Icon name="bt" /></span><div><b>Bluetooth (app móvil)</b><small style={{ color: 'var(--mut)' }}>Disponible en la app Android / iPhone</small></div></div>
-        <div className="hint">La búsqueda y conexión de impresoras térmicas ESC/POS por Bluetooth se activa en la app nativa (fase 8). Android: Bluetooth clásico y BLE. iPhone: solo BLE.</div>
-      </div>
+      <BluetoothBox paper={s.paper_width} />
       <div className="sec">Ancho de papel</div>
       <Seg value={String(s.paper_width)} options={[['58', '58 mm'], ['80', '80 mm']]} onChange={(v) => save({ paper_width: Number(v) })} />
       <div className="box" style={{ marginTop: 14 }}>
@@ -39,5 +37,70 @@ export function PrinterSettings({ t, cashier, device }: { t: T; cashier: string;
         <Ticket s={s} sale={SAMPLE} business={t.business} cashier={cashier} device={device} qrUrl={t.qrUrl} qrLabel={t.qrLabel} taxRate={t.taxRate} printable />
       </div>
     </>
+  )
+}
+
+/** Impresora térmica Bluetooth de este teléfono (app Android) */
+function BluetoothBox({ paper }: { paper: number }) {
+  const toast = useToast()
+  const [ok, setOk] = useState(false)
+  const [pr, setPr] = useState<BtPrinter | null>(null)
+  const [devs, setDevs] = useState<BtDevice[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { setOk(canBluetooth()); setPr(savedPrinter()) }, [])
+  const upd = (p: BtPrinter | null) => { setPr(p); savePrinter(p) }
+  const search = async () => {
+    setBusy(true)
+    try { setDevs(await listDevices()) } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo buscar', true) }
+    setBusy(false)
+  }
+  const test = async (p: BtPrinter) => {
+    setBusy(true)
+    try { await printTest(p); toast('Listo, revisa el ticket de prueba') } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo imprimir', true) }
+    setBusy(false)
+  }
+  if (!ok) {
+    return (
+      <div className="box">
+        <div className="prn"><span className="qi"><Icon name="bt" /></span><div><b>Impresora Bluetooth</b><small style={{ color: 'var(--mut)' }}>Se usa desde la app Android</small></div></div>
+        <div className="hint">Instala la app en el teléfono o tableta, vincula la impresora en Ajustes › Bluetooth y elígela aquí mismo dentro de la app.</div>
+      </div>
+    )
+  }
+  return (
+    <div className="box">
+      <div className="prn"><span className="qi"><Icon name="bt" /></span><div><b>Impresora Bluetooth</b>
+        <small style={{ color: pr ? '#1B7F3B' : 'var(--mut)' }}>{pr ? `Conectada a ${pr.name}` : 'Sin impresora elegida'}</small></div></div>
+      {pr ? (
+        <>
+          <SwRow title="Imprimir al cobrar" hint="El ticket sale en cuanto registras la venta." on={pr.auto} onChange={(v) => upd({ ...pr, auto: v })} />
+          <div className="sec" style={{ marginTop: 6 }}>Papel de la impresora</div>
+          <Seg value={String(pr.width)} options={[['58', '58 mm'], ['80', '80 mm']]} onChange={(v) => upd({ ...pr, width: Number(v) as 58 | 80 })} />
+          <SwRow title="Imprimir sin acentos" hint="Actívalo si salen signos raros en lugar de á, é, ñ." on={pr.ascii} onChange={(v) => upd({ ...pr, ascii: v })} />
+          <div className="rowbtn" style={{ marginTop: 10 }}>
+            <button className="btn sm" disabled={busy} onClick={() => test(pr)}><Icon name="printer" size={16} /> Imprimir prueba</button>
+            <button className="btn ghost sm" disabled={busy} onClick={search}><Icon name="refresh" size={16} /> Cambiar</button>
+            <button className="btn ghost sm" onClick={() => { upd(null); setDevs(null) }}>Quitar</button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="hint">1. Enciende la impresora. 2. En Ajustes › Bluetooth del teléfono vincúlala (PIN 0000 o 1234). 3. Toca “Buscar impresoras”.</div>
+          <button className="btn sm" style={{ marginTop: 10 }} disabled={busy} onClick={search}><Icon name="bt" size={16} /> {busy ? 'Buscando…' : 'Buscar impresoras'}</button>
+        </>
+      )}
+      {devs ? (
+        <div className="bt-list">
+          {devs.length === 0 ? <div className="hint">No hay equipos vinculados. Vincula la impresora en Ajustes › Bluetooth y vuelve a buscar.</div> : null}
+          {devs.map((d) => (
+            <button key={d.address} type="button" className={`bt-dev ${pr?.address === d.address ? 'on' : ''}`} disabled={busy}
+              onClick={async () => { const p: BtPrinter = { name: d.name, address: d.address, width: paper === 80 ? 80 : 58, auto: true, ascii: false }; upd(p); setDevs(null); await test(p) }}>
+              <Icon name="printer" size={18} /><span><b>{d.name}</b><small>{d.address}{d.printer ? ' · impresora' : ''}</small></span>
+              {pr?.address === d.address ? <Icon name="check" size={18} /> : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
   )
 }

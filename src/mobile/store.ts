@@ -425,17 +425,23 @@ export async function discard(id: string) {
 }
 
 /* ---------- Cálculos locales (los mismos del servidor) ---------- */
-export function saleTotals(items: { product_id: string | null; unit_price?: string; unit_override?: string; qty: string; title?: string; notes?: string; option_ids?: string[] }[]) {
+export function saleTotals(items: { product_id: string | null; unit_price?: string; unit_override?: string; qty: string; title?: string; notes?: string; option_ids?: string[]; deal_id?: string; free?: number }[]) {
   const snap = state.snap
   const rate = Number(snap.pos.rate)
-  const lines = items.map((it) => {
+  const lines = items.flatMap((it) => {
     const p = snap.pos.products.find((x: any) => x.id === it.product_id)
     const mode: TaxMode = p?.tax_mode ?? snap.pos.globalMode
     const unit = toCents(it.unit_override ?? it.unit_price ?? '0')
     const opts = p ? p.groups.flatMap((g: any) => g.options.filter((o: any) => it.option_ids?.includes(o.id)).map((o: any) => o.label)) : []
     const listCents = it.unit_override !== undefined && p ? toCents(p.sale_price ?? p.price) + p.groups.flatMap((g: any) => g.options.filter((o: any) => it.option_ids?.includes(o.id))).reduce((a: number, o: any) => a + toCents(o.price_delta), 0) : null
-    const c = calcLine(unit, Number(it.qty), mode, rate)
-    return { c, item: { title: it.title ?? p?.name ?? 'Producto', qty: it.qty, unit_price: money(unit), list_price: listCents != null && listCents !== unit ? money(listCents) : null, line_total: money(c.total), sale_unit: p?.sale_unit ?? 'pieza', opts, notes: it.notes || null } }
+    // 2x1 / 3x2: las piezas gratis van en su propia partida con precio 0
+    const free = Math.min(it.free ?? 0, Number(it.qty))
+    const parts: [number, number][] = free ? [[Number(it.qty) - free, unit], [free, 0]] : [[Number(it.qty), unit]]
+    return parts.filter(([q]) => q > 0).map(([q, u]) => {
+      const c = calcLine(u, q, mode, rate)
+      const list = u === 0 ? (listCents ?? unit) : listCents
+      return { c, item: { deal: !!it.deal_id || u === 0 && free > 0, title: it.title ?? p?.name ?? 'Producto', qty: String(q), unit_price: money(u), list_price: list != null && list !== u ? money(list) : null, line_total: money(c.total), sale_unit: p?.sale_unit ?? 'pieza', opts, notes: it.notes || null } }
+    })
   })
   const doc = sumLines(lines.map((l) => l.c))
   return { subtotal: money(doc.subtotal), tax: money(doc.iva), total: money(doc.total), items: lines.map((l) => l.item) }

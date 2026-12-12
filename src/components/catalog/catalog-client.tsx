@@ -5,6 +5,7 @@ import { requestOrderAction } from '@/app/actions/orders'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '@/components/icons'
 import { PromoBanner } from './promo-banner'
+import { dealTag, isLive, scheduleText, type Deal } from '@/lib/deals'
 import { Ph, Seg, Sheet, useToast } from '@/components/ui'
 import { initials, qtyLabel, storageUrl, unitSuffix, waLink } from '@/lib/format'
 import type { ScheduleRow } from '@/lib/hours'
@@ -38,8 +39,8 @@ const priceOf = (p: PubProduct, rate: number, deltas = 0) => publicPrice(toCents
 const norm = (t: string | null | undefined) => (t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
 const optOut = (p: PubProduct, o: PubOption) => p.track_stock && o.track_stock && Number(o.stock) <= 0
 
-export function CatalogClient({ catalog, promos, terms, orderTypes, status, initialProduct }: {
-  catalog: PublicCatalog; promos: Promo[]; terms: Terms; orderTypes: string[]; status: { open: boolean; text: string } | null; initialProduct: string | null
+export function CatalogClient({ catalog, promos, deals = [], terms, orderTypes, status, initialProduct }: {
+  catalog: PublicCatalog; promos: Promo[]; deals?: Deal[]; terms: Terms; orderTypes: string[]; status: { open: boolean; text: string } | null; initialProduct: string | null
 }) {
   const b = catalog.business
   const rate = Number(b.tax_rate)
@@ -122,12 +123,16 @@ export function CatalogClient({ catalog, promos, terms, orderTypes, status, init
   if (c.tiktok) contacts.push(['share', 'TikTok', `https://tiktok.com/@${c.tiktok.replace('@', '')}`])
   if (c.web) contacts.push(['share', 'Sitio web', c.web.startsWith('http') ? c.web : `https://${c.web}`])
 
+  // 2x1 / 3x2 activos ahora: etiqueta en la tarjeta del producto
+  const liveDeals = deals.filter((d) => isLive(d))
+  const nxmOf = (id: string) => liveDeals.find((d) => d.kind === 'nxm' && d.items.some((i) => i.product_id === id))
   const card = (p: PubProduct) => {
     const pct = p.sale_price ? Math.round((1 - Number(p.sale_price) / Number(p.price)) * 100) : 0
+    const nx = nxmOf(p.id)
     return (
       <div className="card" key={p.id} style={p.sold_out ? { opacity: 0.55 } : undefined}>
         <button type="button" onClick={() => open(p.id)} style={{ all: 'unset', cursor: 'pointer', display: 'block', width: '100%' }} aria-label={`Ver ${p.name}`}>
-          {pct > 0 ? <span className="off">-{pct}%</span> : p.featured ? <span className="off feat">Popular</span> : null}
+          {nx ? <span className="off deal">{dealTag(nx)}</span> : pct > 0 ? <span className="off">-{pct}%</span> : p.featured ? <span className="off feat">Popular</span> : null}
           <Ph src={storageUrl(p.images[0])} name={p.name} />
           <div className="pn">{p.name}</div>
           <div className="pd">{p.description}</div>
@@ -271,6 +276,38 @@ export function CatalogClient({ catalog, promos, terms, orderTypes, status, init
                   {promoCards.map((x) => <PromoBanner key={x.id} title={x.title} description={x.desc} image={x.img} button={x.label} onClick={x.go} viewLabel="Ver" onOpen={() => setPromoOpen(x.id)} />)}
                 </div>
                 {promoCards.length > 1 ? <div className="pdots">{promoCards.map((x, i) => <i key={x.id} className={i === slide ? 'on' : ''} />)}</div> : null}
+              </>
+            ) : null}
+
+            {deals.length ? (
+              <>
+                <div className="shead"><b>Ofertas</b></div>
+                <div className="pdeals">
+                  {[...deals].sort((a, z) => Number(isLive(z)) - Number(isLive(a))).map((d) => {
+                    const live = isLive(d)
+                    const real = d.items.reduce((a, i) => a + toCents(i.price) * Number(i.qty), 0)
+                    const promo = toCents(d.price)
+                    return (
+                      <div key={d.id} className={`pdeal ${live ? 'live' : ''}`}>
+                        <div className="pdeal-h"><span className="pdeal-tag">{dealTag(d)}</span><span className={`pdeal-st ${live ? 'live' : ''}`}>{live ? 'Activa ahora' : 'Próximamente'}</span></div>
+                        <b>{d.name}</b>
+                        <small>{d.kind === 'nxm' ? `Lleva ${d.buy} y paga ${d.pay} en: ` : 'Incluye: '}{d.items.map((i) => (Number(i.qty) > 1 ? `${Number(i.qty)} × ${i.name}` : i.name)).join(', ')}</small>
+                        {d.description ? <small>{d.description}</small> : null}
+                        {d.kind === 'combo' ? (
+                          <div className="pdeal-p">
+                            {real > promo ? <span>Precio real <s>{centsMoney(real, true)}</s></span> : null}
+                            <b>{centsMoney(promo, true)}</b>
+                            {real > promo ? <em>Ahorras {centsMoney(real - promo, true)}</em> : null}
+                          </div>
+                        ) : null}
+                        <small className="pdeal-w"><Icon name="clock" size={12} /> {scheduleText(d)}</small>
+                        {d.kind === 'combo' && live && wa ? (
+                          <a className="btn sm pdeal-b" target="_blank" rel="noopener noreferrer" href={waLink(wa, `Hola, quiero el ${d.name} (${centsMoney(promo, true)}).`)}><Icon name="wa" size={15} /> Pedir combo</a>
+                        ) : null}
+                      </div>
+                    )
+                  })}
+                </div>
               </>
             ) : null}
 

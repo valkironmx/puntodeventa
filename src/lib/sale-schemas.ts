@@ -10,7 +10,16 @@ export const saleSchema = z.object({
     title: z.string().max(120).optional(), unit_price: amount.optional(),
     qty: z.string().regex(/^\d{1,6}(\.\d{1,3})?$/, 'Cantidad inválida'), notes: z.string().max(200).optional(),
     unit_override: amount.optional(),
+    /** Combo: la oferta y las opciones elegidas de cada producto que incluye */
+    deal_id: uuid.optional(), components: z.record(z.string(), z.array(uuid).max(10)).optional(),
+    /** El precio especial viene del descuento general (sigue participando en 2x1) */
+    disc: z.boolean().optional(),
+    /** Piezas gratis que calculó la caja (2x1); el servidor lo vuelve a calcular */
+    free: z.number().int().min(0).max(999999).optional(),
   })).min(1, 'Agrega productos a la venta').max(200),
+  /** Ofertas 2x1/3x2 que la caja aplicó y hora en que se cobró (ventas sin internet) */
+  deals: z.array(uuid).max(30).optional(),
+  at: z.string().datetime({ offset: true }).optional(),
   payments: z.array(z.object({ method: z.enum(['cash', 'card', 'transfer']), amount })).max(3),
   cash_received: amount.nullable(),
   customer_name: z.string().max(80).nullable(),

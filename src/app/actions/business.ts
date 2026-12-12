@@ -157,3 +157,72 @@ export async function deletePromotionAction(id: string) {
     if (r.length === 0) throw new Error('No se pudo eliminar')
   })
 }
+
+// ───── Ofertas (2x1, 3x2, combos) ─────
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable()
+const hm = z.string().regex(/^\d{2}:\d{2}$/).nullable()
+const dealSchema = z.object({
+  id: z.string().uuid().optional(),
+  name: z.string().trim().min(2, 'Ponle nombre a la promoción').max(60),
+  kind: z.enum(['nxm', 'combo']),
+  buy: z.number().int().min(2).max(20).nullable(),
+  pay: z.number().int().min(1).max(19).nullable(),
+  price: z.number().positive('Escribe el precio del combo').max(999999).nullable(),
+  description: z.string().trim().max(200).nullable(),
+  starts_on: day, ends_on: day,
+  days: z.array(z.number().int().min(0).max(6)).max(7),
+  from: hm, to: hm,
+  active: z.boolean(), catalog: z.boolean(),
+  items: z.array(z.object({ product_id: z.string().uuid(), qty: z.number().int().min(1).max(99) })).min(1, 'Elige al menos un producto').max(200),
+}).superRefine((d, cx) => {
+  if (d.kind === 'nxm' && (!d.buy || !d.pay || d.pay >= d.buy)) cx.addIssue({ code: 'custom', message: 'En la promoción, lo que se paga debe ser menos de lo que se lleva (ej. lleva 2, paga 1)' })
+  if (d.kind === 'combo' && !d.price) cx.addIssue({ code: 'custom', message: 'Escribe el precio del combo' })
+  if (d.kind === 'combo' && d.items.reduce((a, i) => a + i.qty, 0) < 2) cx.addIssue({ code: 'custom', message: 'Un combo lleva al menos 2 productos' })
+  if (!!d.from !== !!d.to) cx.addIssue({ code: 'custom', message: 'Indica la hora de inicio y de fin' })
+  if (d.from && d.from === d.to) cx.addIssue({ code: 'custom', message: 'La hora de inicio y fin no pueden ser iguales' })
+  if (d.starts_on && d.ends_on && d.ends_on < d.starts_on) cx.addIssue({ code: 'custom', message: 'La fecha final es antes de la de inicio' })
+})
+
+export async function saveDealAction(input: z.input<typeof dealSchema>) {
+  return act(async (ctx) => {
+    needManage(ctx)
+    const d = dealSchema.parse(input)
+    const b = ctx.business.id as string
+    return ctx.db(async (tx) => {
+      const ids = [...new Set(d.items.map((i) => i.product_id))]
+      const ok = await tx`select id from public.products where business_id = ${b} and id = any(${ids}::uuid[]) and deleted_at is null`
+      if (ok.length !== ids.length) throw new Error('Algún producto ya no existe')
+      const nx = d.kind === 'nxm'
+      const vals = {
+        name: d.name, kind: d.kind, buy_qty: nx ? d.buy : null, pay_qty: nx ? d.pay : null, combo_price: nx ? null : d.price,
+        description: d.description || null, starts_on: d.starts_on, ends_on: d.ends_on, days: d.days.length && d.days.length < 7 ? d.days : null,
+        time_from: d.from, time_to: d.to, active: d.active, show_in_catalog: d.catalog,
+      }
+      let id = d.id
+      if (id) {
+        const u = await tx`update public.deals set ${tx(vals)} where id = ${id} and business_id = ${b} returning id`
+        if (!u.length) throw new Error('No se encontró la promoción')
+        await tx`delete from public.deal_items where deal_id = ${id}`
+      } else {
+        const [{ n }] = await tx`select coalesce(max(position), 0) + 1 as n from public.deals where business_id = ${b}`
+        ;[{ id }] = await tx`insert into public.deals ${tx({ ...vals, business_id: b, position: n })} returning id`
+      }
+      const rows = ids.map((p) => ({ deal_id: id, business_id: b, product_id: p, qty: nx ? 1 : d.items.filter((i) => i.product_id === p).reduce((a, i) => a + i.qty, 0) }))
+      await tx`insert into public.deal_items ${tx(rows)}`
+      return id as string
+    })
+  })
+}
+export async function toggleDealAction(id: string, active: boolean) {
+  return act(async (ctx) => {
+    needManage(ctx)
+    await ctx.db((tx) => tx`update public.deals set active = ${active} where id = ${z.string().uuid().parse(id)} and business_id = ${ctx.business.id}`)
+  })
+}
+export async function deleteDealAction(id: string) {
+  return act(async (ctx) => {
+    if (ctx.role !== 'owner' && ctx.role !== 'super') throw new Error('Solo el dueño puede eliminar. Puedes pausarla.')
+    const r = await ctx.db((tx) => tx`delete from public.deals where id = ${z.string().uuid().parse(id)} and business_id = ${ctx.business.id} returning id`)
+    if (r.length === 0) throw new Error('No se pudo eliminar')
+  })
+}

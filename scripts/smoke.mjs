@@ -135,6 +135,38 @@ ok('cambio: devuelve 1 y se lleva 3 (inventario −2)', r.data && r.data.s1 === 
 ok('cambio: venta nueva pagada con saldo a favor $29 + diferencia $58 en efectivo', r.data?.pays === 'exchange:29,cash:58' && Number(r.data?.x.charged) === 58, r.data?.pays)
 ok('cambio: caja recibe la diferencia (29 + 58 = 87)', r.data?.expected === 87 && r.data?.ex === 1, `${r.data?.expected}`)
 
+// Ofertas: 2x1 en donas, combo (2 donas $40) y una oferta fuera de horario
+r = await as(owner, async (tx) => {
+  await tx`select public.open_cash_session(${b.id}, 0, 'Caja 1')`
+  const [d1] = await tx`insert into deals (business_id, name, kind, buy_qty, pay_qty) values (${b.id}, '2x1 donas', 'nxm', 2, 1) returning id`
+  await tx`insert into deal_items (deal_id, business_id, product_id) values (${d1.id}, ${b.id}, ${dona.id})`
+  const [d2] = await tx`insert into deals (business_id, name, kind, combo_price) values (${b.id}, 'Combo donas', 'combo', 40) returning id`
+  await tx`insert into deal_items (deal_id, business_id, product_id, qty) values (${d2.id}, ${b.id}, ${dona.id}, 2)`
+  const [d3] = await tx`insert into deals (business_id, name, kind, buy_qty, pay_qty, starts_on) values (${b.id}, '3x2 mañana', 'nxm', 3, 2, current_date + 5) returning id`
+  const [s0] = await tx`select stock from products where id = ${dona.id}`
+  // 3 donas con 2x1 → se pagan 2 ($58)
+  const [{ r: v1 }] = await tx`select public.register_pos_sale(${b.id}, ${JSON.stringify([{ product_id: dona.id, qty: 3 }])}::text::jsonb, '[{"method":"cash","amount":58}]'::jsonb, 58, null, 'mostrador', null, null, ${JSON.stringify({ deals: [d1.id] })}::text::jsonb) as r`
+  const lines = await tx`select qty, unit_price, list_price, deal_id from sale_items where sale_id = ${v1.sale_id} order by unit_price desc`
+  // combo ×1 → $40, salen 2 donas del inventario
+  const [{ r: v2 }] = await tx`select public.register_pos_sale(${b.id}, ${JSON.stringify([{ deal_id: d2.id, qty: 1 }])}::text::jsonb, '[{"method":"cash","amount":40}]'::jsonb, 40) as r`
+  const [s1] = await tx`select stock from products where id = ${dona.id}`
+  const [cl] = await tx`select id, list_price from sale_items where sale_id = ${v2.sale_id}`
+  // oferta que aún no empieza → error claro
+  let late = null
+  try { await tx.savepoint((sp) => sp`select public.register_pos_sale(${b.id}, ${JSON.stringify([{ product_id: dona.id, qty: 3 }])}::text::jsonb, '[{"method":"cash","amount":58}]'::jsonb, 58, null, 'mostrador', null, null, ${JSON.stringify({ deals: [d3.id] })}::text::jsonb)`) } catch (e) { late = e.message }
+  // devolver el combo regresa las 2 donas
+  await tx`select public.register_sale_return(${v2.sale_id}, ${JSON.stringify([{ sale_item_id: cl.id, qty: 1 }])}::text::jsonb, 'wrong', '', true, null, 'cash')`
+  const [s2] = await tx`select stock from products where id = ${dona.id}`
+  let cashierEdit = null
+  return { v1, lines: lines.map((l) => `${Number(l.qty)}@${Number(l.unit_price)}${l.deal_id ? '*' : ''}`).join(','), v2, list: Number(cl.list_price), late, s0: Number(s0.stock), s1: Number(s1.stock), s2: Number(s2.stock), cashierEdit }
+})
+ok('2x1: 3 donas cobran $58 (una gratis)', Number(r.data?.v1.total) === 58 && r.data?.lines === '2@29,1@0*', JSON.stringify(r.data ?? r.error))
+ok('combo: $40 con precio real $58 y salen 2 donas', Number(r.data?.v2.total) === 40 && r.data?.list === 58 && r.data?.s1 === r.data?.s0 - 5, `${r.data?.s0}→${r.data?.s1}`)
+ok('oferta fuera de horario: avisa que ya no está activa', /no está activa/.test(r.data?.late ?? ''), r.data?.late)
+ok('devolver un combo regresa sus productos al inventario', r.data?.s2 === r.data?.s1 + 2)
+r = await as(cashier, (tx) => tx`insert into deals (business_id, name, kind, buy_qty, pay_qty) values (${b.id}, 'x', 'nxm', 2, 1)`)
+ok('cajero NO crea ofertas', !!r.error, r.error)
+
 // Cotización → venta con abonos
 r = await as(admin, async (tx) => {
   const [{ id }] = await tx`select public.save_quote(${b.id}, null, ${JSON.stringify({ client_name: 'Prueba', prices_plus_tax: true, valid_days: 15, items: [{ title: 'Concepto libre', unit_price: 1000, qty: 1 }] })}::text::jsonb) as id`

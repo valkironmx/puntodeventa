@@ -115,7 +115,7 @@ export async function snapshot(ctx: Ctx) {
       order by s.delivery_at desc limit 300`),
     ctx.role === 'cashier' ? Promise.resolve([]) : ctx.db((tx) => tx`
       select s.id, s.folio, s.source, s.customer_name, s.status, s.subtotal, s.tax, s.total, s.paid_total, s.balance, s.created_at, s.delivery_at, s.cash_received, s.change_given, s.returned_total, s.returns_count,
-        coalesce((select json_agg(json_build_object('id', i.id, 'title', i.title, 'qty', i.qty, 'unit_price', i.unit_price, 'list_price', i.list_price, 'line_total', i.line_total, 'sale_unit', i.sale_unit,
+        coalesce((select json_agg(json_build_object('id', i.id, 'title', i.title, 'qty', i.qty, 'unit_price', i.unit_price, 'list_price', i.list_price, 'deal', i.deal_id is not null, 'line_total', i.line_total, 'sale_unit', i.sale_unit,
           'returned', coalesce((select sum(ri.qty) from public.sale_return_items ri where ri.sale_item_id = i.id), 0),
           'opts', coalesce((select json_agg(o->>'label') from jsonb_array_elements(i.options) o), '[]'), 'notes', i.notes) order by i.created_at, i.id) from public.sale_items i where i.sale_id = s.id), '[]') as items,
         coalesce((select json_agg(json_build_object('id', p.id, 'amount', p.amount, 'method', p.method, 'note', p.note, 'date', p.created_at, 'initial', p.is_initial) order by p.created_at) from public.payments p where p.sale_id = s.id), '[]') as payments
@@ -139,6 +139,7 @@ export async function snapshot(ctx: Ctx) {
     pos: {
       products: products.map((r) => r.p), cats: cats.map((c) => ({ id: c.id, name: c.name })), rate: Number(b.tax_rate), orderTypes: md.orderTypes, mode: b.mode,
       globalMode: b.tax_mode_global, fieldSuggestions: b.features?.custom_field_labels ?? md.customFields, searchPh: `Buscar ${ctx.terms.item}...`,
+      deals: (await ctx.db((tx) => tx`select public.deals_json(${b.id}) as d`))[0].d,
     },
     ticket: { ...t, business: { name: b.name, logo: b.logo_path ? `/storage/${b.logo_path}` : null } },
     pages: await buildPages(ctx),
@@ -239,7 +240,7 @@ async function runOp(ctx: Ctx, op: Op, tx: Tx): Promise<Record<string, unknown>>
       const [open] = await tx`select id from public.cash_sessions where business_id = ${b.id} and closed_at is null`
       if (!open) await tx`select public.open_cash_session(${b.id}, 0, ${ctx.session.deviceLabel || 'App Android'})`
       const [r] = await tx`select public.register_pos_sale(${b.id}, ${JSON.stringify(d.items)}::text::jsonb, ${JSON.stringify(d.payments)}::text::jsonb,
-        ${d.cash_received}, ${d.customer_name}, ${d.order_type}, ${d.table_label}, ${null}, ${d.extra ? JSON.stringify(d.extra) : null}::text::jsonb) as r`
+        ${d.cash_received}, ${d.customer_name}, ${d.order_type}, ${d.table_label}, ${null}, ${JSON.stringify({ ...(d.extra ?? {}), deals: d.deals ?? [], at: d.at ?? null })}::text::jsonb) as r`
       return r.r
     }
     case 'payment': {

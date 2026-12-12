@@ -1,6 +1,7 @@
 // Diseño de cada sección del panel. Lo usan las páginas web (con datos del servidor) y la app del teléfono
 // (con los mismos datos guardados para usarse sin conexión). Cambiar aquí cambia ambas.
 import Link from 'next/link'
+import { DealManager, PromoTabs } from '@/components/panel/deal-manager'
 import { ApptDetail } from '@/components/booking/appt-detail'
 import { ApptList } from '@/components/booking/appt-list'
 import { BookingSettings } from '@/components/booking/booking-settings'
@@ -184,7 +185,8 @@ export function PromotionsView(p: P<typeof S.loadPromotions>) {
     <>
       <AppBar back="/app/negocio" title="Promociones" />
       <div className="scroll pad narrow">
-        <PromoManager businessId={p.businessId} canDelete={p.canDelete} item={p.item} promos={p.promos} products={p.products} />
+        <PromoTabs deals={<DealManager deals={p.deals} products={p.dealProducts} canDelete={p.canDelete} />}
+          banners={<PromoManager businessId={p.businessId} canDelete={p.canDelete} item={p.item} promos={p.promos} products={p.products} />} />
       </div>
     </>
   )
@@ -419,7 +421,7 @@ export function BusinessHubView() {
       <div className="scroll pad narrow">
         <div className="sec" style={{ marginTop: 0 }}>Tu página</div>
         {row('/app/personalizar', 'palette', 'Personalizar', 'Logo, colores, portada, horario y contacto')}
-        {row('/app/promociones', 'image', 'Promociones', 'Banners en tu página pública')}
+        {row('/app/promociones', 'tag', 'Promociones', '2x1, combos y banners')}
         {row('/app/categorias', 'list', 'Categorías', 'Ordena y agrupa lo que vendes')}
         {row('/app/qr', 'qr', 'Código QR', 'Imprímelo para tus clientes')}
         <div className="sec">Caja y equipo</div>

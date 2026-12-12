@@ -43,10 +43,10 @@ export default async function PublicCatalogPage({ params, searchParams }: { para
   // Deep link ?p=: un producto oculto o inexistente devuelve 404
   if (p && !c.products.some((x) => x.id === p)) notFound()
   const b = c.business
-  const promos = await asUser(null, async (tx) => (await tx`select public.public_promotions(${slug}) as p`)[0].p)
+  const [promos, deals] = await asUser(null, async (tx) => [(await tx`select public.public_promotions(${slug}) as p`)[0].p, (await tx`select public.public_deals(${slug}) as d`)[0].d])
   return (
     <CatalogClient
-      catalog={c} promos={promos} terms={getTerms(b)} orderTypes={b.order_types?.length ? b.order_types : modeDefaults(b).orderTypes}
+      catalog={c} promos={promos} deals={deals} terms={getTerms(b)} orderTypes={b.order_types?.length ? b.order_types : modeDefaults(b).orderTypes}
       status={openStatus(b.schedule)} initialProduct={p ?? null}
     />
   )

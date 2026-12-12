@@ -1,3 +1,4 @@
+import type { Deal } from './deals'
 import 'server-only'
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Datos de cada sección del panel. Los usan las páginas web y el paquete de la app del teléfono (sin conexión),
@@ -109,14 +110,17 @@ export async function loadCategories(ctx: Ctx) {
 
 export async function loadPromotions(ctx: Ctx) {
   const b = ctx.business
-  const [promos, products] = await ctx.db(async (tx) => [
+  const [promos, products, deals] = await ctx.db(async (tx) => [
     await tx`select id, title, description, image_path, button_label, product_id, active from public.promotions where business_id = ${b.id} order by position, created_at`,
-    await tx`select id, name from public.products where business_id = ${b.id} and active and show_in_catalog and deleted_at is null order by name`,
+    await tx`select id, name, show_in_catalog, coalesce(sale_price, price) as price, sale_unit, emoji from public.products where business_id = ${b.id} and active and deleted_at is null order by name`,
+    (await tx`select public.deals_json(${b.id}) as d`)[0].d as Deal[],
   ] as const)
   return {
     businessId: b.id as string, canDelete: canDelete(ctx.role), item: ctx.terms.item,
     promos: promos.map((p) => ({ id: p.id, title: p.title, description: p.description, image_path: p.image_path, button_label: p.button_label, product_id: p.product_id, active: p.active })),
-    products: products.map((p) => ({ id: p.id as string, name: p.name as string })),
+    products: products.filter((p) => p.show_in_catalog).map((p) => ({ id: p.id as string, name: p.name as string })),
+    deals: deals as Deal[], canManage: ctx.role !== 'cashier',
+    dealProducts: products.map((p) => ({ id: p.id as string, name: p.name as string, price: String(p.price), unit: p.sale_unit as string, emoji: p.emoji as string | null })),
   }
 }
 
@@ -219,7 +223,7 @@ export async function loadSale(ctx: Ctx, id: string) {
   const b = ctx.business
   const [sale] = await ctx.db((tx) => tx`select s.*, q.folio as quote_folio from public.sales s left join public.quotes q on q.id = s.quote_id where s.id = ${id} and s.business_id = ${b.id}`)
   if (!sale) return null
-  const items = await ctx.db((tx) => tx`select i.id, i.title, i.qty, i.unit_price, i.list_price, i.line_total, i.sale_unit, i.options, i.notes,
+  const items = await ctx.db((tx) => tx`select i.id, i.title, i.qty, i.unit_price, i.list_price, i.deal_id, i.line_total, i.sale_unit, i.options, i.notes,
       coalesce((select sum(r.qty) from public.sale_return_items r where r.sale_item_id = i.id), 0) as returned
     from public.sale_items i where i.sale_id = ${id} order by i.created_at, i.id`)
   const rets = await ctx.db((tx) => tx`select r.id, r.folio, r.reason, r.reason_text, r.restock, r.items_total, r.refund_amount, r.refund_method, r.created_by, r.created_at,
@@ -237,7 +241,7 @@ export async function loadSale(ctx: Ctx, id: string) {
       delivery_at: sale.delivery_at ? (sale.delivery_at as Date).toISOString() : null, delivered_at: sale.delivered_at ? (sale.delivered_at as Date).toISOString() : null,
       phone: sale.customer_phone as string | null, notes: sale.notes as string | null, fields: (sale.custom_fields ?? []) as { label: string; value: string }[], order_type: sale.order_type as string,
       cash_received: sale.cash_received as string | null, change: sale.change_given as string | null, cashier: who(sale.created_by), returned: String(sale.returned_total ?? '0') },
-    items: items.map((i) => ({ id: i.id as string, returned: String(i.returned), title: i.title as string, qty: i.qty as string, unit_price: i.unit_price as string, list_price: i.list_price as string | null, line_total: i.line_total as string, sale_unit: i.sale_unit as string,
+    items: items.map((i) => ({ id: i.id as string, returned: String(i.returned), title: i.title as string, qty: i.qty as string, unit_price: i.unit_price as string, list_price: i.list_price as string | null, deal: !!i.deal_id, line_total: i.line_total as string, sale_unit: i.sale_unit as string,
       opts: ((i.options ?? []) as { label: string }[]).map((o) => o.label), notes: i.notes as string | null })),
     payments: pays.map((p) => ({ id: p.id as string, amount: p.amount as string, method: p.method as string, note: p.note as string | null, by: who(p.received_by), date: (p.created_at as Date).toISOString(), initial: p.is_initial as boolean })),
     returns: rets.map((r) => ({ id: r.id as string, folio: r.folio as number, reason: r.reason as 'damaged' | 'wrong' | 'other', reasonText: r.reason_text as string | null, restock: r.restock as boolean,
