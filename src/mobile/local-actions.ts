@@ -10,6 +10,8 @@ const str2 = (v: unknown) => (v == null ? null : Number(v).toFixed(2))
 export function prepareArgs(fn: string, args: any[]): any[] {
   const a = structuredClone(args)
   if ((fn === 'saveCategoryAction' || fn === 'savePromotionAction') && a[0] && !a[0].id) a[0].id = uuid()
+  // La devolución lleva su id desde el teléfono: si se envía dos veces no se repite
+  if (fn === 'registerReturnAction' && a[0] && !a[0].id) a[0].id = uuid()
   if (fn === 'saveProductAction' && a[0]) {
     if (!a[0].id) a[0].id = uuid()
     for (const g of a[0].groups ?? []) { if (!g.id) g.id = uuid(); for (const o of g.options ?? []) if (!o.id) o.id = uuid() }

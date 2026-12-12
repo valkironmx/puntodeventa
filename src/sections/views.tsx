@@ -28,51 +28,92 @@ import { TicketDesigner } from '@/components/ticket/ticket-designer'
 import { AppBar } from '@/components/ui'
 import { folio, initials } from '@/lib/format'
 import { money } from '@/lib/money'
+import { SaleRow } from '@/components/panel/sale-row'
+import type { PubProduct } from '@/components/catalog/catalog-client'
 import { QUOTE_ST } from '@/lib/quote-status'
 import type * as S from '@/lib/sections'
 
 type P<F extends (...a: never[]) => unknown> = NonNullable<Awaited<ReturnType<F>>>
 
 export function HomeView(p: P<typeof S.loadHome>) {
-  const big = (href: string, icon: string, label: string, tone: string) => (
-    <Link href={href} className={`hm-big ${tone}`} key={href}>
-      <span className="hm-ic"><Icon name={icon} size={26} /></span>
+  // Datos guardados en el teléfono con una versión anterior: se completan hasta la próxima sincronización
+  p = { ...p, today: p.today ?? { total: '0', count: 0, yesterday: '0', returns: 0 }, due: p.due ?? 0, cashOpen: p.cashOpen ?? null, recent: p.recent ?? [] }
+  const now = new Date()
+  const TZ = 'America/Mexico_City'
+  const hour = Number(new Intl.DateTimeFormat('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone: TZ }).format(now))
+  const hello = hour < 12 ? 'Buenos días' : hour < 19 ? 'Buenas tardes' : 'Buenas noches'
+  const d0 = now.toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long', timeZone: TZ })
+  const dateLabel = d0.charAt(0).toUpperCase() + d0.slice(1)
+  const tot = Number(p.today.total), y = Number(p.today.yesterday)
+  const trend = y > 0 ? Math.round(((tot - y) / y) * 100) : null
+  const dayKey = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: TZ })
+  const sameDay = (iso: string) => dayKey(new Date(iso)) === dayKey(now)
+  const time = (iso: string) => new Date(iso).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit', timeZone: TZ })
+  const go = (href: string, icon: string, label: string, n = 0) => (
+    <Link href={href} className="hx-act" key={label}>
+      <span className="hx-ic"><Icon name={icon} size={22} />{n ? <i>{n > 9 ? '9+' : n}</i> : null}</span>
       <b>{label}</b>
     </Link>
   )
-  const sm = (href: string, icon: string, label: string) => (
-    <Link href={href} className="hm-sm" key={href}><span><Icon name={icon} size={20} /></span>{label}</Link>
+  const stat = (href: string, n: number, label: string, tone = '') => (
+    <Link href={href} className={`hx-stat ${tone} ${n ? 'has' : ''}`} key={label}><b>{n}</b><span>{label}</span></Link>
   )
   return (
     <>
       <AppBar right={<Link href={`/${p.slug}`} target="_blank" className="ibtn" aria-label="Ver mi página pública"><Icon name="eye" /></Link>}>
         <div className="abiz">
           <div className="logo sm" style={p.logo ? { background: `#fff url(${p.logo}) center/cover` } : undefined}>{p.logo ? '' : initials(p.name)}</div>
-          <div><b>{p.name}</b><small>Hola, {p.userName}</small></div>
+          <div style={{ minWidth: 0 }}><b>{hello}, {p.userName.split(' ')[0]}</b><small>{dateLabel}</small></div>
         </div>
       </AppBar>
-      <div className="scroll pad">
-        <div className="hm-main">
-          {!p.isSuper ? big('/app/pos', 'pos', 'Punto de venta', 'main') : null}
-          {big('/app/pedidos', 'bag', 'Pedidos', 'a')}
-          {big('/app/cotizaciones', 'doc', 'Cotizaciones', 'b')}
-          {big('/app/catalogo', 'grid', p.catalogWord, 'c')}
+      <div className="scroll pad hx">
+        <div className="hx-main">
+          <section className="hx-hero">
+            <div className="hx-hero-t">
+              <span>Ventas de hoy</span>
+              <span className={`hx-cash ${p.cashOpen ? 'on' : ''}`}><i />{p.cashOpen ? `Caja abierta · ${sameDay(p.cashOpen) ? time(p.cashOpen) : `desde ${new Date(p.cashOpen).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', timeZone: TZ })}`}` : 'Caja cerrada'}</span>
+            </div>
+            <div className="hx-amt">{money(p.today.total)}</div>
+            <div className="hx-sub">
+              <span>{p.today.count} {p.today.count === 1 ? 'venta' : 'ventas'}</span>
+              {trend != null ? <span className={`hx-trend ${trend >= 0 ? 'up' : 'down'}`}><Icon name="trend" size={13} /> {trend >= 0 ? '+' : ''}{trend}% vs. ayer</span> : null}
+            </div>
+            {!p.isSuper ? <Link href="/app/pos" className="btn hx-sell"><Icon name="pos" size={19} /> Nueva venta</Link> : null}
+          </section>
+
+          <div className="hx-stats">
+            {stat('/app/pedidos', p.due, 'Pedidos por entregar', 'a')}
+            {stat('/app/pedidos?t=web', p.orders, 'Pedidos en línea', 'b')}
+            {p.booking ? stat('/app/citas', p.pending, 'Citas por aprobar', 'c') : stat('/app/ventas?f=devoluciones', p.today.returns, 'Devoluciones hoy', 'c')}
+          </div>
+
+          <div className="hx-h"><b>Accesos</b></div>
+          <div className="hx-grid">
+            {go('/app/pedidos', 'bag', 'Pedidos', p.orders)}
+            {go('/app/ventas', 'receipt', 'Ventas')}
+            {go('/app/ventas?f=hoy', 'undo', 'Devolución')}
+            {go('/app/cotizaciones', 'doc', 'Cotizaciones')}
+            {go('/app/corte', 'cash', 'Corte')}
+            {go('/app/catalogo', 'tag', p.catalogWord)}
+            {p.booking ? go('/app/citas', 'calendar', 'Agenda', p.pending) : go('/app/empleados', 'users', 'Equipo')}
+            {go('/app/negocio', 'store', 'Mi negocio')}
+          </div>
         </div>
-        <div className="hm-more">
-          {sm('/app/ventas', 'receipt', 'Ventas')}
-          {sm('/app/corte', 'cash', 'Corte')}
-          {p.booking ? sm('/app/citas', 'calendar', 'Agenda') : sm('/app/promociones', 'image', 'Promos')}
-          {sm('/app/ticket', 'printer', 'Ticket')}
-          {sm('/app/qr', 'qr', 'QR')}
-          {sm('/app/empleados', 'users', 'Equipo')}
-          {sm('/app/negocio', 'store', 'Negocio')}
-          {sm('/app/ajustes', 'settings', 'Ajustes')}
+
+        <div className="hx-side">
+          <div className="hx-h"><b>Últimas ventas</b><Link href="/app/ventas" className="lk">Ver todas</Link></div>
+          <div className="sl">
+            {p.recent.map((r) => (
+              <SaleRow key={r.id} href={`/app/ventas/${r.id}`} s={{ folio: r.folio, source: r.source, customer: r.customer, status: r.status, total: r.total, balance: r.balance ?? '0', date: r.date, returned: r.returnedTotal ?? '0', returns: r.returned ? 1 : 0 }} />
+            ))}
+            {p.recent.length === 0 ? <div className="hx-empty">Aún no hay ventas. Toca <b>Nueva venta</b> para empezar.</div> : null}
+          </div>
+          <Link href={`/${p.slug}`} target="_blank" className="hx-store">
+            <span className="hx-ric"><Icon name="store" size={18} /></span>
+            <span className="hx-rn"><b>Tu tienda en línea</b><small>{p.domain}/{p.slug}</small></span>
+            <Icon name="chevR" size={18} />
+          </Link>
         </div>
-        <Link href={`/${p.slug}`} target="_blank" className="hm-store">
-          <span className="hm-ic"><Icon name="store" size={20} /></span>
-          <div><b>Tienda pública</b><small>{p.domain}/{p.slug}</small></div>
-          <Icon name="chevR" size={18} />
-        </Link>
       </div>
     </>
   )
@@ -92,7 +133,7 @@ export function CashCutView(p: P<typeof S.loadCashCut>) {
     <>
       <AppBar back="/app" title="Corte de caja" />
       <div className="scroll pad narrow">
-        <CashCut session={p.session} summary={p.summary} moves={p.moves} canClose={p.canClose} businessName={p.businessName} />
+        <CashCut session={p.session} summary={p.summary} moves={p.moves} log={p.log} canClose={p.canClose} businessName={p.businessName} />
         <div className="sec">Historial de cortes</div>
         {p.history.map((h) => (
           <div className="qcard" key={h.id}>
@@ -296,11 +337,11 @@ export function NewQuoteView(p: P<typeof S.loadQuoteProducts>) {
   )
 }
 
-export function SaleView(p: P<typeof S.loadSale>) {
+export function SaleView(p: P<typeof S.loadSale> & { products?: PubProduct[] }) {
   return (
     <>
       <AppBar back="/app/ventas" title={`Venta ${folio('V', p.folio)}`} sub={p.sub} />
-      <SaleDetail sale={p.sale} items={p.items} payments={p.payments} ticket={p.ticket} canCancel={p.canCancel} device={p.device} orderTypes={p.orderTypes} fieldSuggestions={p.fieldSuggestions} />
+      <SaleDetail sale={p.sale} items={p.items} payments={p.payments} ticket={p.ticket} canCancel={p.canCancel} device={p.device} orderTypes={p.orderTypes} fieldSuggestions={p.fieldSuggestions} returns={p.returns} canReturn={p.canReturn} products={p.products} />
     </>
   )
 }

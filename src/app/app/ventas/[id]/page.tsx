@@ -7,5 +7,8 @@ export default async function SalePage({ params }: { params: Promise<{ id: strin
   const { id } = await params
   const p = await loadSale(await getManageCtx(), id)
   if (!p) notFound()
-  return <SaleView {...p} />
+  const ctx = await getManageCtx()
+  // Productos para "Cambia por otro" en la devolución
+  const products = p.canReturn ? (await ctx.db((tx) => tx`select public.product_json(id, false) as p from public.products where business_id = ${ctx.business.id} and active and deleted_at is null order by position, name`)).map((r) => r.p) : []
+  return <SaleView {...p} products={products} />
 }

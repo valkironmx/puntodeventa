@@ -78,11 +78,11 @@ export function PreorderList({ rows, filter, canManage, counts }: { rows: Preord
               </div>
 
               {!cancelled ? (
-                <div className="rowbtn" style={{ marginTop: 12, flexWrap: 'wrap' }}>
+                <div className="rowbtn wrap" style={{ marginTop: 12 }}>
                   {Number(r.balance) > 0 ? <button className="btn sm" disabled={busy} onClick={() => setPay(r)}><Icon name="plus" size={16} /> Registrar pago</button> : null}
                   {delivered
                     ? <button className="btn ghost sm" disabled={busy} onClick={() => run(setDeliveredAction(r.id, false), 'Pedido marcado como pendiente')}><Icon name="refresh" size={16} /> Deshacer entrega</button>
-                    : <button className="btn ghost sm" disabled={busy} onClick={() => deliver(r)}><Icon name="check" size={16} /> Marcar como entregado</button>}
+                    : <button className="btn ghost sm" disabled={busy} onClick={() => deliver(r)}><Icon name="check" size={16} /> Entregar</button>}
                   {canManage ? <Link className="btn ghost sm" href={`/app/ventas/${r.id}`}><Icon name="doc" size={16} /> Detalle</Link> : null}
                 </div>
               ) : null}

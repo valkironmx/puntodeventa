@@ -81,6 +81,10 @@
 .citem b{font-size:13.5px;display:block}
 .citem small{font-size:11.5px;color:var(--mut);display:block;margin:1px 0 3px}
 .stp{display:flex;align-items:center;gap:8px;margin-left:auto;font-weight:800;font-size:13px}
+.stp-q{display:inline-flex;align-items:baseline;gap:2px;cursor:text}
+.stp-q input{min-width:3ch;height:28px;padding:0 4px;border:1.5px solid transparent;border-bottom-color:#A9B8B2;border-radius:6px;background:transparent;font:inherit;font-weight:800;text-align:center;color:inherit}
+.stp-q input:focus{outline:none;border-color:var(--g,#1E8A6A);background:#fff}
+.stp-q small{font-size:11px;font-weight:700;color:#6b7a75}
 .stp button{width:26px;height:26px;border-radius:50%;border:1.5px solid #A9B8B2;background:#fff;display:grid;place-items:center;cursor:pointer;padding:0}
 .tot{margin-top:6px}
 .tot div{display:flex;justify-content:space-between;font-size:13px;color:var(--mut);padding:4px 0}
@@ -349,7 +353,7 @@ textarea.inp{height:74px;padding:11px 14px;resize:none;line-height:1.4}
 .dev:last-child{border-bottom:0}
 .dev small{display:block;color:var(--mut);font-size:11px}
 .dev a{font-size:12.5px}
-.tk{position:relative;background:#fff;color:#000;margin:0 auto;padding:22px 16px 26px;font-family:'Plus Jakarta Sans Variable','Plus Jakarta Sans',system-ui,sans-serif;font-size:10.5px;line-height:1.4;transition:width .3s;filter:drop-shadow(0 4px 10px rgba(0,0,0,.08));
+.tk{position:relative;background:#fff;color:#000;margin:0 auto;padding:22px 16px 26px;font-family:'App Sans',system-ui,sans-serif;font-size:10.5px;line-height:1.4;transition:width .3s;filter:drop-shadow(0 4px 10px rgba(0,0,0,.08));
  --zz:radial-gradient(circle at 6px 0,transparent 5px,#fff 5.5px) 0 0/12px 100%;
  -webkit-mask:linear-gradient(#000,#000) top/100% calc(100% - 8px) no-repeat,radial-gradient(circle at 6px 8px,transparent 5px,#000 5.5px) bottom/12px 8px repeat-x;
  mask:linear-gradient(#000,#000) top/100% calc(100% - 8px) no-repeat,radial-gradient(circle at 6px 8px,transparent 5px,#000 5.5px) bottom/12px 8px repeat-x}

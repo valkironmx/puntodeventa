@@ -1,4 +1,4 @@
-@import "@fontsource-variable/plus-jakarta-sans";
+@import "../app/font.css";
 @import "../../mobile/.build/app.css";
 
 /* Solo en la app del teléfono */
@@ -36,3 +36,15 @@
 .m-soon{display:inline-block;margin-bottom:16px;padding:5px 12px;border-radius:99px;background:#FFF3D6;color:#A26700;font-size:12px;font-weight:800}
 @keyframes mup{from{transform:translateY(100%)}to{transform:none}}
 @keyframes mfade{from{opacity:0}to{opacity:1}}
+.m-staff{display:flex;gap:10px;overflow-x:auto;margin:0 -4px 16px;padding:2px 4px 6px}
+.m-staff button{flex:none;width:72px;display:flex;flex-direction:column;align-items:center;gap:6px;border:0;background:none;font-size:12px;font-weight:700;cursor:pointer;overflow:hidden;white-space:nowrap}
+.m-staff span{width:52px;height:52px;border-radius:50%;background:var(--g2);color:var(--g);display:grid;place-items:center;font-size:15px;font-weight:800}
+.m-sheet .pin-dots{margin:6px 0 16px}
+.m-sheet .numpad button{display:grid;place-items:center}
+
+/* Navegación: menú lateral; en las pantallas interiores solo queda "Regresar" */
+.m-app:not(.at-tab) .menu-btn{display:none}
+.m-app.at-tab .back-btn{display:none}
+.m-view{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;overflow:hidden}
+button.m-out{width:100%;font:inherit;text-align:left;cursor:pointer;color:#C53030}
+button.m-out .av{background:#FDECEC;color:#C53030}

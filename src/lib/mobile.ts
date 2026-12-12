@@ -5,6 +5,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { asUser, errMsg, sql, type Tx } from './db'
 import type { Ctx, Session } from './auth'
+import { actorStore } from './actor'
 import { getTerms } from './terms'
 import { getFeatures, modeDefaults } from './mode-defaults'
 import type { Role } from './permissions'
@@ -58,7 +59,7 @@ export async function mobileLogin(email: string, password: string): Promise<stri
   if (!u) throw new MobileError('Correo o contraseña incorrectos', 401)
   await sql`delete from app_auth.login_attempts where email = ${e} and not ok`
   const [m] = await sql`select 1 from public.memberships where user_id = ${u.id} and active limit 1`
-  if (!m) throw new MobileError('Esta cuenta no pertenece a un negocio. Usa la cuenta del negocio para la app.', 403)
+  if (!m) throw new MobileError('Esta cuenta ya no tiene acceso a ningún negocio. Pide al dueño que te dé acceso.', 403)
   const token = randomBytes(32).toString('hex')
   // La app trabaja sin conexión: la sesión dura un año y se renueva en cada sincronización
   await sql`insert into app_auth.sessions (token_hash, user_id, expires_at, device_label) values (${hash(token)}, ${u.id}, now() + interval '365 days', 'App Android')`
@@ -113,8 +114,9 @@ export async function snapshot(ctx: Ctx) {
       where s.business_id = ${b.id} and s.source = 'encargo' and (s.delivered_at is null or s.balance > 0 or s.delivery_at > now() - interval '30 days')
       order by s.delivery_at desc limit 300`),
     ctx.role === 'cashier' ? Promise.resolve([]) : ctx.db((tx) => tx`
-      select s.id, s.folio, s.source, s.customer_name, s.status, s.subtotal, s.tax, s.total, s.paid_total, s.balance, s.created_at, s.delivery_at, s.cash_received, s.change_given,
-        coalesce((select json_agg(json_build_object('title', i.title, 'qty', i.qty, 'unit_price', i.unit_price, 'list_price', i.list_price, 'line_total', i.line_total, 'sale_unit', i.sale_unit,
+      select s.id, s.folio, s.source, s.customer_name, s.status, s.subtotal, s.tax, s.total, s.paid_total, s.balance, s.created_at, s.delivery_at, s.cash_received, s.change_given, s.returned_total, s.returns_count,
+        coalesce((select json_agg(json_build_object('id', i.id, 'title', i.title, 'qty', i.qty, 'unit_price', i.unit_price, 'list_price', i.list_price, 'line_total', i.line_total, 'sale_unit', i.sale_unit,
+          'returned', coalesce((select sum(ri.qty) from public.sale_return_items ri where ri.sale_item_id = i.id), 0),
           'opts', coalesce((select json_agg(o->>'label') from jsonb_array_elements(i.options) o), '[]'), 'notes', i.notes) order by i.created_at, i.id) from public.sale_items i where i.sale_id = s.id), '[]') as items,
         coalesce((select json_agg(json_build_object('id', p.id, 'amount', p.amount, 'method', p.method, 'note', p.note, 'date', p.created_at, 'initial', p.is_initial) order by p.created_at) from public.payments p where p.sale_id = s.id), '[]') as payments
       from public.sales s where s.business_id = ${b.id} and s.created_at > now() - interval '60 days'
@@ -129,7 +131,7 @@ export async function snapshot(ctx: Ctx) {
   const num = (v: unknown) => (v == null ? null : String(v))
   return {
     at: new Date().toISOString(),
-    user: { name: ctx.membership?.display_name ?? '', role: ctx.role },
+    user: { id: ctx.membership?.id ?? null, name: ctx.membership?.display_name ?? '', role: ctx.role },
     device: ctx.session.deviceLabel || 'App Android',
     business: { id: b.id, name: b.name, slug: b.slug, mode: b.mode, accent: b.accent_color, logo: b.logo_path, catalogWord: ctx.terms.catalog, itemWord: ctx.terms.item,
       planName: b.is_master ? 'Maestro' : ((await sql`select name from public.plans where code = ${b.plan}`)[0]?.name ?? b.plan), domain: process.env.NEXT_PUBLIC_APP_DOMAIN ?? 'tuapp.com' },
@@ -140,6 +142,7 @@ export async function snapshot(ctx: Ctx) {
     },
     ticket: { ...t, business: { name: b.name, logo: b.logo_path ? `/storage/${b.logo_path}` : null } },
     pages: await buildPages(ctx),
+    staffPins: await staffPins(ctx),
     booking: !!ctx.features.booking,
     canQuote: ctx.role !== 'cashier',
     preorders: preorders.map((r) => ({
@@ -149,7 +152,7 @@ export async function snapshot(ctx: Ctx) {
     })),
     sales: sales.map((s) => ({
       id: s.id, folio: s.folio, source: s.source, customer: s.customer_name, status: s.status, subtotal: num(s.subtotal), tax: num(s.tax), total: num(s.total), paid: num(s.paid_total),
-      balance: num(s.balance), date: s.created_at.toISOString(), deliveryAt: s.delivery_at ? s.delivery_at.toISOString() : null, cashReceived: num(s.cash_received), change: num(s.change_given),
+      balance: num(s.balance), returned: num(s.returned_total), returns: s.returns_count as number, date: s.created_at.toISOString(), deliveryAt: s.delivery_at ? s.delivery_at.toISOString() : null, cashReceived: num(s.cash_received), change: num(s.change_given),
       items: s.items.map((i: any) => ({ ...i, qty: String(i.qty), unit_price: String(i.unit_price), list_price: i.list_price == null ? null : String(i.list_price), line_total: String(i.line_total) })),
       payments: s.payments.map((p: any) => ({ ...p, amount: String(p.amount) })),
     })),
@@ -159,6 +162,14 @@ export async function snapshot(ctx: Ctx) {
       items: q.items.map((i: any) => ({ ...i, qty: String(i.qty), unit_price: String(i.unit_price), line_total: String(i.line_total) })),
     })),
   }
+}
+
+/** Quién puede entrar con PIN en este teléfono: con la cuenta del dueño, todo su equipo; con la de un administrador, él y los cajeros; con la de un cajero, solo él. */
+async function staffPins(ctx: Ctx) {
+  const rows = await sql`select id, user_id, role, display_name, pin_hash from public.memberships
+    where business_id = ${ctx.business.id} and active and pin_hash is not null order by display_name`
+  return rows.filter((m) => m.user_id === ctx.uid || (ctx.role === 'owner' && m.role !== 'owner') || (ctx.role === 'admin' && m.role === 'cashier'))
+    .map((m) => ({ id: m.id as string, name: m.display_name as string, role: m.role as string, pinHash: m.pin_hash as string }))
 }
 
 /* ---------- Todas las secciones del panel, para verlas y editarlas sin conexión ---------- */
@@ -205,7 +216,7 @@ export async function buildPages(ctx: Ctx): Promise<Record<string, unknown>> {
 }
 
 /* ---------- Operaciones hechas sin conexión ---------- */
-const opSchema = z.object({ id: uuid, kind: z.enum(['sale', 'payment', 'delivered', 'preorder_update', 'quote', 'convert_quote', 'action']), payload: z.record(z.string(), z.unknown()), at: z.string().optional() })
+const opSchema = z.object({ as: uuid.optional(), id: uuid, kind: z.enum(['sale', 'payment', 'delivered', 'preorder_update', 'quote', 'convert_quote', 'action']), payload: z.record(z.string(), z.unknown()), at: z.string().optional() })
 export const opsSchema = z.array(opSchema).max(500)
 export type Op = z.infer<typeof opSchema>
 const ref = z.object({ sale_id: uuid.optional(), sale_client_id: uuid.optional() })
@@ -301,13 +312,26 @@ export async function callAction(payload: unknown): Promise<unknown> {
   }
 }
 
-export async function applyOps(ctx: Ctx, ops: Op[]) {
+/** Contexto de quien hizo el movimiento: el dueño puede registrar a nombre de su equipo; los demás solo de un cajero. */
+async function actorCtx(ctx: Ctx, membershipId: string): Promise<Ctx> {
+  const [m] = await sql`select id, user_id, role, display_name from public.memberships where id = ${membershipId} and business_id = ${ctx.business.id} and active`
+  if (!m) throw new MobileError('Ese empleado ya no está activo', 403)
+  if (m.user_id !== ctx.uid && ctx.role !== 'owner' && m.role !== 'cashier') throw new MobileError('Sin permiso', 403)
+  return { ...ctx, uid: m.user_id, role: m.role as Role, membership: { id: m.id, display_name: m.display_name }, db: (fn) => asUser(m.user_id, fn) }
+}
+
+export async function applyOps(sessionCtx: Ctx, ops: Op[]) {
   const results: { id: string; ok: boolean; data?: unknown; error?: string }[] = []
   for (const op of ops) {
+    let ctx = sessionCtx
+    try { if (op.as) ctx = await actorCtx(sessionCtx, op.as) } catch (e) {
+      results.push({ id: op.id, ok: false, error: errMsg(e) })
+      continue
+    }
     if (op.kind === 'action') {
       try {
         const [done] = await sql`select result from public.mobile_ops where client_id = ${op.id}`
-        const data = done ? done.result : await callAction(op.payload)
+        const data = done ? done.result : await (op.as ? actorStore.run(ctx.uid, () => callAction(op.payload)) : callAction(op.payload))
         if (!done) await sql`insert into public.mobile_ops (client_id, user_id, business_id, kind, result) values (${op.id}, ${ctx.uid}, ${ctx.business.id}, 'action', ${JSON.stringify(data ?? null)}::text::jsonb) on conflict do nothing`
         results.push({ id: op.id, ok: true, data })
       } catch (e) {

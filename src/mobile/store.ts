@@ -3,11 +3,13 @@
 import { calcLine, sumLines, type TaxMode } from '@/lib/tax'
 import { fromCents, toCents } from '@/lib/money'
 import { applyAction } from './local-actions'
+import { checkPassword, checkPin, makeVerifier, type Verifier } from './lock'
 
 declare const __SERVER__: string
 
 export type OpKind = 'sale' | 'payment' | 'delivered' | 'preorder_update' | 'quote' | 'convert_quote' | 'action'
-export interface Op { id: string; kind: OpKind; payload: Record<string, any>; at: string; meta?: Record<string, any> }
+export interface Actor { id: string; name: string; role: string }
+export interface Op { as?: string; id: string; kind: OpKind; payload: Record<string, any>; at: string; meta?: Record<string, any> }
 export type Snapshot = any
 
 interface State {
@@ -17,6 +19,7 @@ interface State {
   outbox: Op[]; failed: Record<string, string>
   lastSync: string | null; syncing: boolean; online: boolean; authError: boolean
   imgs: Record<string, string>
+  locked: boolean; actor: Actor | null; authMsg: string | null
 }
 
 /* ---------- IndexedDB mínimo ---------- */
@@ -50,8 +53,11 @@ async function allImgs(): Promise<Record<string, string>> {
 /* ---------- Estado y suscripción (para useSyncExternalStore) ---------- */
 let state: State = {
   ready: false, server: (typeof __SERVER__ !== 'undefined' ? __SERVER__ : '').replace(/\/$/, ''), token: null, snap: null,
-  outbox: [], failed: {}, lastSync: null, syncing: false, online: typeof navigator === 'undefined' ? true : navigator.onLine, authError: false, imgs: {},
+  outbox: [], failed: {}, lastSync: null, syncing: false, online: typeof navigator === 'undefined' ? true : navigator.onLine, authError: false, imgs: {}, locked: false, actor: null, authMsg: null,
 }
+// Huella de la contraseña de quien inició sesión y errores de PIN seguidos
+let verifier: Verifier | null = null
+let pinFails = { n: 0, until: 0 }
 // Última copia recibida del servidor; lo que se ve = base + movimientos pendientes
 let base: Snapshot | null = null
 const subs = new Set<() => void>()
@@ -138,17 +144,19 @@ export async function removeOp(id: string) {
 }
 
 export async function boot() {
-  const cfg = (await get<{ server: string; token: string | null; lastSync: string | null }>('cfg')) ?? null
+  const cfg = (await get<{ server: string; token: string | null; lastSync: string | null; locked?: boolean; actor?: Actor | null; authMsg?: string | null }>('cfg')) ?? null
+  verifier = (await get<Verifier>('verifier')) ?? null
+  pinFails = (await get<typeof pinFails>('pinfail')) ?? pinFails
   const [snap, outbox, failed, imgs] = await Promise.all([get('snap'), get<Op[]>('outbox'), get<Record<string, string>>('failed'), allImgs()])
   base = snap ?? null
-  set({ ready: true, server: (cfg?.token && cfg.server) || state.server, token: cfg?.token ?? null, lastSync: cfg?.lastSync ?? null, snap: snap ?? null, outbox: outbox ?? [], failed: failed ?? {}, imgs })
+  set({ ready: true, server: (cfg?.token && cfg.server) || state.server, token: cfg?.token ?? null, lastSync: cfg?.lastSync ?? null, snap: snap ?? null, outbox: outbox ?? [], failed: failed ?? {}, imgs, locked: !!cfg?.locked, actor: cfg?.actor ?? null, authMsg: cfg?.authMsg ?? null, authError: !!cfg?.authMsg })
   reapply()
   window.addEventListener('online', () => { set({ online: true }); void sync() })
   window.addEventListener('offline', () => set({ online: false }))
   setInterval(() => { if (state.token && (state.outbox.length || Date.now() - new Date(state.lastSync ?? 0).getTime() > 5 * 60_000)) void sync() }, 45_000)
   if (state.token) void sync()
 }
-const saveCfg = () => put('cfg', { server: state.server, token: state.token, lastSync: state.lastSync })
+const saveCfg = () => put('cfg', { server: state.server, token: state.token, lastSync: state.lastSync, locked: state.locked, actor: state.actor, authMsg: state.authMsg })
 const saveData = () => Promise.all([put('snap', base), put('outbox', state.outbox), put('failed', state.failed)])
 
 /* ---------- Red ---------- */
@@ -165,30 +173,86 @@ const isNetErr = (e: unknown) => !(e as any)?.status
 
 export async function login(server: string, email: string, password: string): Promise<string | null> {
   const s = server.trim().replace(/\/$/, '')
+  // Teléfono bloqueado: la misma cuenta entra al momento, con o sin internet
+  if (state.token && state.snap && !state.authError && verifier && await checkPassword(verifier, email, password)) {
+    await unlock(null)
+    return null
+  }
   if (!/^https?:\/\/\S+$/.test(s)) return 'No se pudo conectar. Revisa tu internet.'
+  const other = !!verifier && verifier.email !== email.trim().toLowerCase()
+  // Cambiar de cuenta no puede tirar lo que falta por subir
+  if (other && state.outbox.length && !state.authError) {
+    await sync()
+    if (state.outbox.length) return `Hay ${state.outbox.length} movimiento(s) sin subir de la otra cuenta. Entra con ella y sincroniza primero.`
+  }
   set({ server: s })
   try {
     const d = await api('/api/mobile/login', { method: 'POST', body: JSON.stringify({ email, password }) }, 40_000)
     // Si había una sesión de otro negocio, se descarta lo que no se subió de esa sesión
     const same = state.snap?.business?.id === d.snapshot.business.id
     base = d.snapshot
-    set({ token: d.token, snap: d.snapshot, lastSync: new Date().toISOString(), online: true, authError: false, outbox: same ? state.outbox : [], failed: same ? state.failed : {} })
+    verifier = await makeVerifier(email, password)
+    set({ token: d.token, snap: d.snapshot, lastSync: new Date().toISOString(), online: true, authError: false, authMsg: null, locked: false, actor: null, outbox: same ? state.outbox : [], failed: same ? state.failed : {} })
     reapply()
-    await Promise.all([saveCfg(), saveData()])
+    await Promise.all([saveCfg(), saveData(), put('verifier', verifier)])
     void cacheImages()
     if (state.outbox.length) void sync()
     return null
   } catch (e) {
-    return isNetErr(e) ? 'Sin conexión con el servidor. Para iniciar sesión necesitas internet (solo esta vez).' : (e as Error).message
+    if (!isNetErr(e)) return (e as Error).message
+    return state.token ? 'Correo o contraseña incorrectos.' : 'Sin conexión. La primera vez se necesita internet.'
   }
 }
 
+async function unlock(actor: Actor | null) {
+  set({ locked: false, actor })
+  await saveCfg()
+  void sync()
+}
+
+/** Entrada de un empleado con su PIN (sin internet). Devuelve el error o null. */
+export async function pinLogin(id: string, pin: string): Promise<string | null> {
+  const e = (state.snap?.staffPins ?? []).find((x: any) => x.id === id)
+  if (!e) return 'Empleado no disponible'
+  if (pinFails.until > Date.now()) return 'Demasiados intentos. Espera 5 minutos.'
+  if (!await checkPin(pin, e.pinHash)) {
+    const n = pinFails.n + 1
+    pinFails = n >= 5 ? { n: 0, until: Date.now() + 5 * 60_000 } : { n, until: 0 }
+    await put('pinfail', pinFails)
+    return n >= 5 ? 'Demasiados intentos. Espera 5 minutos.' : 'PIN incorrecto'
+  }
+  pinFails = { n: 0, until: 0 }
+  await put('pinfail', pinFails)
+  await unlock({ id: e.id, name: e.name, role: e.role })
+  return null
+}
+
+/** "Salir" bloquea el teléfono: no borra nada y se puede volver a entrar sin internet. */
 export async function logout() {
-  if (state.outbox.length && !confirm(`Hay ${state.outbox.length} movimiento(s) sin subir. Si cierras sesión se pierden. ¿Cerrar sesión de todos modos?`)) return
-  try { await api('/api/mobile/logout', { method: 'POST', body: '{}' }, 8000) } catch { /* sin conexión: igual se cierra aquí */ }
-  base = null
-  set({ token: null, snap: null, outbox: [], failed: {}, lastSync: null })
-  await Promise.all([saveCfg(), del('snap'), del('outbox'), del('failed')])
+  if (!verifier) {
+    // Sesión iniciada antes de esta versión: no hay con qué comprobar la contraseña sin internet
+    if (!state.online) { alert('Para poder salir y volver a entrar sin internet, inicia sesión una vez más cuando tengas conexión.'); return }
+    try { await api('/api/mobile/logout', { method: 'POST', body: '{}' }, 8000) } catch { alert('Sin conexión: intenta salir más tarde.'); return }
+    set({ token: null, actor: null })
+    await saveCfg()
+    return
+  }
+  set({ locked: true, actor: null })
+  await saveCfg()
+}
+
+/** Tras cambiar la contraseña, la entrada sin internet usa la nueva. */
+export async function newPassword(password: string) {
+  if (!verifier) return
+  verifier = await makeVerifier(verifier.email, password)
+  await put('verifier', verifier)
+}
+
+/** Borra todo del teléfono (cuenta eliminada). */
+export async function wipe() {
+  base = null; verifier = null
+  set({ token: null, snap: null, outbox: [], failed: {}, lastSync: null, locked: false, actor: null })
+  await Promise.all([saveCfg(), del('snap'), del('outbox'), del('failed'), del('verifier')])
 }
 
 let syncP: Promise<void> | null = null
@@ -198,7 +262,7 @@ export function sync(): Promise<void> {
     set({ syncing: true })
     try {
       await flushUploads()
-      const sending = state.outbox.map(({ id, kind, payload, at }) => ({ id, kind, payload, at }))
+      const sending = state.outbox.map(({ id, kind, payload, at, as }) => ({ id, kind, payload, at, as }))
       const d = sending.length
         ? await api('/api/mobile/sync', { method: 'POST', body: JSON.stringify({ ops: sending }) }, 60_000)
         : { results: [], snapshot: await api('/api/mobile/snapshot') }
@@ -209,12 +273,15 @@ export function sync(): Promise<void> {
       // Lo que se hizo mientras se sincronizaba se queda en la cola
       const outbox = state.outbox.filter((o) => !okIds.has(o.id))
       base = d.snapshot
-      set({ snap: d.snapshot, outbox, failed, lastSync: new Date().toISOString(), online: true, authError: false })
+      const gone = !!state.actor && !(d.snapshot.staffPins ?? []).some((x: any) => x.id === state.actor!.id)
+      set({ snap: d.snapshot, outbox, failed, lastSync: new Date().toISOString(), online: true, authError: false, authMsg: null, ...(gone ? { locked: true, actor: null } : {}) })
       reapply()
       await Promise.all([saveCfg(), saveData()])
       void cacheImages()
     } catch (e) {
-      if ((e as any)?.status === 401) set({ authError: true })
+      // 401: sesión cerrada desde el servidor · 403: le quitaron el acceso al negocio (empleado dado de baja o negocio suspendido)
+      const st = (e as any)?.status
+      if (st === 401 || st === 403) { set({ authError: true, authMsg: (e as Error).message, actor: null }); await saveCfg() }
       else if (isNetErr(e)) set({ online: false })
     } finally { set({ syncing: false }); syncP = null }
   })())
@@ -340,7 +407,7 @@ function reapply() {
 }
 
 export async function enqueue(kind: OpKind, payload: Record<string, any>, meta?: Record<string, any>): Promise<Op> {
-  const op: Op = { id: uid(), kind, payload, at: nowIso(), meta: { user: state.snap?.user?.name, ...meta } }
+  const op: Op = { id: uid(), kind, payload, at: nowIso(), as: state.actor?.id, meta: { user: state.actor?.name ?? state.snap?.user?.name, ...meta } }
   const snap = structuredClone(state.snap)
   applyLocal(snap, op)
   set({ snap, outbox: [...state.outbox, op] })

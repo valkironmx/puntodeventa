@@ -18,10 +18,26 @@ export async function loadHome(ctx: Ctx) {
   const b = ctx.business
   const [{ n: pending }] = await ctx.db((tx) => tx`select count(*)::int n from public.appointments where business_id = ${b.id} and status = 'pending'`)
   const [{ n: orders }] = await ctx.db((tx) => tx`select count(*)::int n from public.order_requests where business_id = ${b.id} and status = 'pending'`)
+  // Resumen del día (hora de México): ventas de hoy y de ayer, sin canceladas y descontando lo devuelto
+  const [td] = await ctx.db((tx) => tx`select
+      count(*) filter (where d = t)::int as n,
+      coalesce(sum(total - returned_total) filter (where d = t), 0) as total,
+      coalesce(sum(total - returned_total) filter (where d = t - 1), 0) as y
+    from (select total, returned_total, (created_at at time zone 'America/Mexico_City')::date as d, (now() at time zone 'America/Mexico_City')::date as t
+      from public.sales where business_id = ${b.id} and status <> 'cancelled' and created_at > now() - interval '3 days') x`)
+  const [{ n: due }] = await ctx.db((tx) => tx`select count(*)::int n from public.sales where business_id = ${b.id} and source = 'encargo' and status <> 'cancelled' and delivered_at is null`)
+  const [{ n: rets }] = await ctx.db((tx) => tx`select count(*)::int n from public.sale_returns where business_id = ${b.id}
+    and (created_at at time zone 'America/Mexico_City')::date = (now() at time zone 'America/Mexico_City')::date`)
+  const [cash] = await ctx.db((tx) => tx`select opened_at from public.cash_sessions where business_id = ${b.id} and closed_at is null`)
+  const recent = await ctx.db((tx) => tx`select id, folio, customer_name, total, status, returns_count, returned_total, balance, created_at, source from public.sales where business_id = ${b.id} order by created_at desc limit 5`)
   return {
     name: b.name as string, slug: b.slug as string, logo: storageUrl(b.logo_path), hero: storageUrl(b.hero_path), domain: appDomain(),
     userName: ctx.membership?.display_name ?? 'Super Admin', isSuper: ctx.role === 'super', catalogWord: ctx.terms.catalog, booking: !!ctx.features.booking,
     pending: pending as number, orders: orders as number,
+    today: { total: String(td.total), count: td.n as number, yesterday: String(td.y), returns: rets as number }, due: due as number,
+    cashOpen: cash ? (cash.opened_at as Date).toISOString() : null,
+    recent: recent.map((r) => ({ id: r.id as string, folio: r.folio as number, customer: r.customer_name as string | null, total: String(r.total), status: r.status as string,
+      returned: (r.returns_count as number) > 0, returnedTotal: String(r.returned_total ?? 0), balance: String(r.balance ?? 0), date: (r.created_at as Date).toISOString(), source: r.source as string })),
   }
 }
 
@@ -36,14 +52,16 @@ export async function loadCashCut(ctx: Ctx) {
   const names = await memberNames(b.id)
   const who = (u: string | null) => names.find((n) => n.user_id === u)?.display_name ?? '—'
   let summary = null, moves: { type: string; amount: string; reason: string | null }[] = []
+  let log: { kind: string; id?: string; folio?: number; at: string; label: string; amount: number | string; methods: string | null; status?: string }[] = []
   if (open) {
     summary = (await ctx.db((tx) => tx`select public.cash_session_summary(${open.id}) as s`))[0].s
     moves = (await ctx.db((tx) => tx`select type, amount, reason from public.cash_movements where cash_session_id = ${open.id} order by created_at`)).map((m) => ({ type: m.type, amount: m.amount, reason: m.reason }))
+    log = (await ctx.db((tx) => tx`select public.cash_session_moves(${open.id}) as m`))[0].m as typeof log
   }
   const history = await ctx.db((tx) => tx`select id, closed_at, closed_by, expected_cash, counted_cash, difference from public.cash_sessions where business_id = ${b.id} and closed_at is not null order by closed_at desc limit 20`)
   return {
     session: open ? { id: open.id as string, device: open.device_label as string, by: who(open.opened_by), at: fmtDateTime(open.opened_at) } : null,
-    summary, moves, canClose: ctx.role !== 'super', businessName: b.name as string,
+    summary, moves, log, canClose: ctx.role !== 'super', businessName: b.name as string,
     history: history.map((h) => ({ id: h.id as string, closed: fmtDateTime(h.closed_at), by: who(h.closed_by), diff: Number(h.difference), expected: h.expected_cash as string, counted: h.counted_cash as string })),
   }
 }
@@ -201,7 +219,13 @@ export async function loadSale(ctx: Ctx, id: string) {
   const b = ctx.business
   const [sale] = await ctx.db((tx) => tx`select s.*, q.folio as quote_folio from public.sales s left join public.quotes q on q.id = s.quote_id where s.id = ${id} and s.business_id = ${b.id}`)
   if (!sale) return null
-  const items = await ctx.db((tx) => tx`select title, qty, unit_price, list_price, line_total, sale_unit, options, notes from public.sale_items where sale_id = ${id} order by created_at, id`)
+  const items = await ctx.db((tx) => tx`select i.id, i.title, i.qty, i.unit_price, i.list_price, i.line_total, i.sale_unit, i.options, i.notes,
+      coalesce((select sum(r.qty) from public.sale_return_items r where r.sale_item_id = i.id), 0) as returned
+    from public.sale_items i where i.sale_id = ${id} order by i.created_at, i.id`)
+  const rets = await ctx.db((tx) => tx`select r.id, r.folio, r.reason, r.reason_text, r.restock, r.items_total, r.refund_amount, r.refund_method, r.created_by, r.created_at,
+      r.exchange_sale_id, r.exchange_total, r.exchange_credit, (select x.folio from public.sales x where x.id = r.exchange_sale_id) as xfolio,
+      coalesce((select json_agg(json_build_object('title', x.title, 'qty', x.qty, 'amount', x.amount) order by x.created_at) from public.sale_return_items x where x.return_id = r.id), '[]') as items
+    from public.sale_returns r where r.sale_id = ${id} order by r.created_at`)
   const pays = await ctx.db((tx) => tx`select id, amount, method, note, received_by, created_at, is_initial from public.payments where sale_id = ${id} order by created_at`)
   const names = await memberNames(b.id)
   const who = (u: string | null) => names.find((n) => n.user_id === u)?.display_name ?? '—'
@@ -212,10 +236,15 @@ export async function loadSale(ctx: Ctx, id: string) {
       subtotal: sale.subtotal as string, tax: sale.tax as string, total: sale.total as string, paid: sale.paid_total as string, balance: sale.balance as string, date: (sale.created_at as Date).toISOString(),
       delivery_at: sale.delivery_at ? (sale.delivery_at as Date).toISOString() : null, delivered_at: sale.delivered_at ? (sale.delivered_at as Date).toISOString() : null,
       phone: sale.customer_phone as string | null, notes: sale.notes as string | null, fields: (sale.custom_fields ?? []) as { label: string; value: string }[], order_type: sale.order_type as string,
-      cash_received: sale.cash_received as string | null, change: sale.change_given as string | null, cashier: who(sale.created_by) },
-    items: items.map((i) => ({ title: i.title as string, qty: i.qty as string, unit_price: i.unit_price as string, list_price: i.list_price as string | null, line_total: i.line_total as string, sale_unit: i.sale_unit as string,
+      cash_received: sale.cash_received as string | null, change: sale.change_given as string | null, cashier: who(sale.created_by), returned: String(sale.returned_total ?? '0') },
+    items: items.map((i) => ({ id: i.id as string, returned: String(i.returned), title: i.title as string, qty: i.qty as string, unit_price: i.unit_price as string, list_price: i.list_price as string | null, line_total: i.line_total as string, sale_unit: i.sale_unit as string,
       opts: ((i.options ?? []) as { label: string }[]).map((o) => o.label), notes: i.notes as string | null })),
     payments: pays.map((p) => ({ id: p.id as string, amount: p.amount as string, method: p.method as string, note: p.note as string | null, by: who(p.received_by), date: (p.created_at as Date).toISOString(), initial: p.is_initial as boolean })),
+    returns: rets.map((r) => ({ id: r.id as string, folio: r.folio as number, reason: r.reason as 'damaged' | 'wrong' | 'other', reasonText: r.reason_text as string | null, restock: r.restock as boolean,
+      itemsTotal: String(r.items_total), refund: String(r.refund_amount), method: r.refund_method as string | null, by: who(r.created_by), date: (r.created_at as Date).toISOString(),
+      items: (r.items as { title: string; qty: number; amount: number }[]).map((x) => ({ title: x.title, qty: String(x.qty), amount: String(x.amount) })),
+      exchange: r.exchange_sale_id ? { saleId: r.exchange_sale_id as string, folio: r.xfolio as number, total: String(r.exchange_total), credit: String(r.exchange_credit) } : null })),
+    canReturn: ctx.role !== 'cashier' && ctx.role !== 'super',
     ticket: await ticketData(ctx), canCancel: canDelete(ctx.role), device: ctx.session.deviceLabel,
     orderTypes: md.orderTypes, fieldSuggestions: (b.features?.custom_field_labels ?? md.customFields) as string[],
   }

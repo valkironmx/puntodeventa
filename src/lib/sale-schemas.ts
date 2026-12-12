@@ -50,3 +50,19 @@ export const quoteSchema = z.object({
   })).min(1, 'Agrega al menos una partida').max(100),
 })
 export type QuoteInput = z.input<typeof quoteSchema>
+
+/** Devolución sobre un ticket: qué productos, por qué y cuánto dinero se regresa */
+export const RETURN_REASONS = { damaged: 'Producto dañado', wrong: 'Error al despachar / cambio', other: 'Otro motivo' } as const
+export const returnSchema = z.object({
+  id: uuid.optional(),
+  sale_id: uuid,
+  items: z.array(z.object({ sale_item_id: uuid, qty: z.string().regex(/^\d{1,6}(\.\d{1,3})?$/, 'Cantidad inválida') })).min(1, 'Elige qué productos se devuelven').max(200),
+  reason: z.enum(['damaged', 'wrong', 'other'], { message: 'Elige el motivo' }),
+  reason_text: z.string().trim().max(200).default(''),
+  restock: z.boolean(),
+  refund: amount.nullable(),        // null = el valor de los productos
+  method: z.enum(['cash', 'card', 'transfer']).nullable(),
+  // Cambio por otro producto: lo que se lleva el cliente (mismo formato que una venta) y su total calculado en pantalla
+  exchange: z.object({ items: saleSchema.shape.items, total: amount, cash_received: amount.nullable() }).nullable().optional(),
+}).refine((d) => d.reason !== 'other' || d.reason_text.length >= 3, { message: 'Escribe el motivo', path: ['reason_text'] })
+export type ReturnInput = z.input<typeof returnSchema>

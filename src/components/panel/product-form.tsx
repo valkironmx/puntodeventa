@@ -3,7 +3,7 @@ import { useRouter } from 'next/navigation'
 import { useRef, useState } from 'react'
 import { deleteProductAction, saveProductAction, type ProductInput } from '@/app/actions/catalog'
 import { Icon } from '@/components/icons'
-import { Field, Seg, SwRow, useAction, useToast } from '@/components/ui'
+import { Field, Fold, Seg, SwRow, useAction, useToast } from '@/components/ui'
 import { storageUrl, unitSuffix } from '@/lib/format'
 import { uploadImage } from '@/lib/image'
 import type { Features } from '@/lib/mode-defaults'
@@ -104,13 +104,11 @@ export function ProductForm({ product, cats, terms, features, mode, businessId, 
         </Field>
         <Field label="Descripción"><textarea className="inp" value={f.description} onChange={(e) => set('description', e.target.value)} maxLength={1000} /></Field>
 
-        <div className="sec">Visibilidad</div>
-        <div className="box">
+        <Fold title="Visibilidad" summary={[!f.active ? 'Desactivado' : f.show_in_catalog ? 'Visible en la página pública' : 'Solo en el sistema', f.featured ? 'destacado' : ''].filter(Boolean).join(' · ')}>
           <SwRow title="Mostrar en el catálogo público" hint="Apagado: solo aparece en punto de venta, cotizaciones y el panel." on={f.show_in_catalog} onChange={(v) => set('show_in_catalog', v)} />
           <SwRow title="Destacado" hint="Aparece primero en la página pública." on={f.featured} onChange={(v) => set('featured', v)} />
           <SwRow title="Activo" hint="Apagado lo desactiva en todo el sistema, sin borrarlo." on={f.active} onChange={(v) => set('active', v)} />
-        </div>
-        {p && canDelete ? <div className="danger"><button type="button" className="del" onClick={del}><Icon name="trash" size={15} /> Eliminar {terms.item}</button></div> : null}
+        </Fold>
         </div><div className="col">
         <div className="box">
           {!isService && features.units ? (
@@ -128,6 +126,8 @@ export function ProductForm({ product, cats, terms, features, mode, businessId, 
             <Field label={`Precio normal${unitSuffix(isService ? 'pieza' : f.sale_unit)}`}><div className="money"><input className="inp" inputMode="decimal" value={f.price} onChange={(e) => /^\d*\.?\d{0,2}$/.test(e.target.value) && set('price', e.target.value)} /></div></Field>
             <Field label="Precio rebajado"><div className="money"><input className="inp" inputMode="decimal" value={f.sale_price} placeholder="Opcional" onChange={(e) => /^\d*\.?\d{0,2}$/.test(e.target.value) && set('sale_price', e.target.value)} /></div></Field>
           </div>
+        </div>
+        <Fold title="IVA" summary={`${{ global: 'El del negocio', included: 'Incluido', plus: '+ IVA', exempt: 'Exento' }[f.tax_mode as string] ?? ''} · al público ${centsMoney(line.total)}`}>
           <Field label="IVA">
             <Seg value={f.tax_mode} options={[['global', 'Global'], ['included', 'Incluido'], ['plus', '+ IVA'], ['exempt', 'Exento']]} onChange={(v) => set('tax_mode', v)} />
           </Field>
@@ -136,22 +136,22 @@ export function ProductForm({ product, cats, terms, features, mode, businessId, 
             <div><span>IVA {eff === 'exempt' ? '(exento)' : `${tax.rate}%`}</span><b>{centsMoney(line.iva)}</b></div>
             <div className="tt"><span>Precio al público</span><b>{f.price_from && isService ? 'Desde ' : ''}{centsMoney(line.total)}{unitSuffix(isService ? 'pieza' : f.sale_unit)}</b></div>
           </div>
-        </div>
+        </Fold>
 
         {!isService ? (
-          <div className="box">
+          <Fold title="Existencias" summary={f.track_stock ? `Controladas · ${f.stock || 0} ${f.sale_unit}` : 'Sin control'}>
             <SwRow title="Controlar existencias" hint="Se marca “Agotado” automáticamente al llegar a 0." on={f.track_stock} onChange={(v) => set('track_stock', v)} />
             {f.track_stock && !groups.some((g) => g.options.some((o) => o.track_stock)) ? (
               <Field label={`Existencias (${f.sale_unit})`}><input className="inp" inputMode="decimal" value={f.stock} onChange={(e) => /^\d*\.?\d{0,3}$/.test(e.target.value) && set('stock', e.target.value)} /></Field>
             ) : null}
-          </div>
+          </Fold>
         ) : null}
 
-        <div className="sec">{terms.optionsTitle}</div>
+        <Fold title={terms.optionsTitle} summary={groups.length ? groups.map((g) => g.name).filter(Boolean).join(', ') || `${groups.length} grupo(s)` : 'Ninguno'}>
         {groups.map((g, gi) => (
           <div className="box" key={gi}>
-            <div className="cf">
-              <input className="inp" value={g.name} placeholder="Nombre del grupo" onChange={(e) => setGroup(gi, { ...g, name: e.target.value })} />
+            <div className="cf grp">
+              <input className="inp" style={{ flex: '1 1 100%' }} value={g.name} placeholder="Nombre del grupo (ej. Tamaño)" onChange={(e) => setGroup(gi, { ...g, name: e.target.value })} />
               <select className="inp" value={g.type} onChange={(e) => setGroup(gi, { ...g, type: e.target.value as G['type'] })}>
                 <option value="modifier">Modificador / extra</option><option value="variant">Variante</option>
               </select>
@@ -166,7 +166,7 @@ export function ProductForm({ product, cats, terms, features, mode, businessId, 
                   {g.type === 'variant' && f.track_stock ? (
                     <input className="inp" style={{ flex: '0 0 22%' }} inputMode="decimal" value={o.stock} placeholder="Stock" aria-label="Existencias de la variante" onChange={(e) => /^\d*\.?\d{0,3}$/.test(e.target.value) && setO({ stock: e.target.value, track_stock: true })} />
                   ) : null}
-                  <button type="button" style={{ border: 0, background: 'none', cursor: 'pointer', color: 'var(--mut)' }} onClick={() => setGroup(gi, { ...g, options: g.options.filter((_, i) => i !== oi) })} aria-label="Quitar opción"><Icon name="x" size={16} /></button>
+                  <button type="button" className="xbtn" onClick={() => setGroup(gi, { ...g, options: g.options.filter((_, i) => i !== oi) })} aria-label="Quitar opción"><Icon name="x" size={16} /></button>
                 </div>
               )
             })}
@@ -174,17 +174,20 @@ export function ProductForm({ product, cats, terms, features, mode, businessId, 
           </div>
         ))}
         <button type="button" className="addl" style={{ border: 0, background: 'none' }} onClick={() => setGroups((x) => [...x, { name: terms.optionsGroup, type: variantType, options: [{ label: '', price_delta: '', track_stock: variantType === 'variant' && f.track_stock, stock: '0', sku: null }] }])}><Icon name="plus" size={16} /> Agregar grupo de opciones</button>
+        </Fold>
 
-        <div className="sec">Campos personalizados</div>
+        <Fold title="Campos personalizados" summary={fields.length ? fields.map((x) => x.label).filter(Boolean).join(', ') || `${fields.length}` : 'Ninguno'}>
         {fields.map((x, i) => (
           <div className="cf" key={i}>
             <input className="inp" value={x.label} placeholder="Etiqueta" list="cf-sug" onChange={(e) => setFields((a) => a.map((y, j) => (j === i ? { ...y, label: e.target.value } : y)))} />
             <input className="inp" value={x.value} placeholder="Valor" onChange={(e) => setFields((a) => a.map((y, j) => (j === i ? { ...y, value: e.target.value } : y)))} />
-            <button type="button" style={{ border: 0, background: 'none', cursor: 'pointer', color: 'var(--mut)' }} onClick={() => setFields((a) => a.filter((_, j) => j !== i))} aria-label="Quitar campo"><Icon name="x" size={16} /></button>
+            <button type="button" className="xbtn" onClick={() => setFields((a) => a.filter((_, j) => j !== i))} aria-label="Quitar campo"><Icon name="x" size={16} /></button>
           </div>
         ))}
         <datalist id="cf-sug">{suggested.map((s) => <option key={s} value={s} />)}</datalist>
         <button type="button" className="addl" style={{ border: 0, background: 'none' }} onClick={() => setFields((a) => [...a, { label: suggested[a.length] ?? '', value: '' }])}><Icon name="plus" size={16} /> Agregar campo</button>
+        </Fold>
+        {p && canDelete ? <div className="danger"><button type="button" className="del" onClick={del}><Icon name="trash" size={15} /> Eliminar {terms.item}</button></div> : null}
 
         
         </div></div>

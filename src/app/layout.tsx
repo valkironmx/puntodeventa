@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next'
-import '@fontsource-variable/plus-jakarta-sans'
+import './font.css'
 import './globals.css'
 import { ToastProvider } from '@/components/ui'
 import { APP_NAME } from '@/lib/brand'

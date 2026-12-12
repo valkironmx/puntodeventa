@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactN
 import { Icon } from '@/components/icons'
 import { PaymentHistory, PaymentSheet } from '@/components/panel/payments'
 import { PreorderList, type PreorderRow } from '@/components/panel/preorder-list'
+import { SaleRow, SALE_FILTERS } from '@/components/panel/sale-row'
+import { ReturnSheet } from '@/components/panel/return-sheet'
 import { Pos } from '@/components/pos/pos'
 import { Ticket, type TicketSale } from '@/components/ticket/ticket'
 import { AppBar, DrawerProvider, Field, NotifCtx, ToastProvider, useAction, useToast } from '@/components/ui'
@@ -14,7 +16,7 @@ import * as V from '@/sections/views'
 import { money } from '@/lib/money'
 import { convertQuoteAction } from './actions-sales'
 import { getRoute, getRouteKey, go, subscribeRoute } from './router'
-import { discard, getState, login, logout, subscribe, sync } from './store'
+import { discard, getState, login, logout, pinLogin, subscribe, sync } from './store'
 
 // Las páginas traen fotos como "/storage/…": aquí se cambian por la copia guardada en el teléfono (o la del servidor)
 function withPhotos<T>(v: T): T {
@@ -23,7 +25,11 @@ function withPhotos<T>(v: T): T {
   return (Array.isArray(v) ? v.map(withPhotos) : Object.fromEntries(Object.entries(v as object).map(([k, x]) => [k, withPhotos(x)]))) as T
 }
 
-const useStore = () => useSyncExternalStore(subscribe, getState)
+// Si entró un empleado con PIN, las pantallas se ven con su nombre y sus permisos
+function useStore() {
+  const s = useSyncExternalStore(subscribe, getState)
+  return useMemo(() => (s.actor && s.snap ? { ...s, snap: { ...s.snap, user: { id: s.actor.id, name: s.actor.name, role: s.actor.role }, canQuote: s.actor.role !== 'cashier' } } : s), [s])
+}
 const useRoute = () => { useSyncExternalStore(subscribeRoute, getRouteKey); return getRoute() }
 
 export function App() {
@@ -38,8 +44,8 @@ function ToastBridge() {
 function Root() {
   const s = useStore()
   if (!s.ready) return <div className="m-splash"><Icon name="bag" size={40} /></div>
-  if (!s.token || !s.snap || s.authError) return <Login />
-  return <Shell />
+  if (!s.token || !s.snap || s.authError || s.locked) return <Login />
+  return <Shell key={s.actor?.id ?? 'cuenta'} />
 }
 
 /* ---------- Inicio de sesión (la única vez que se necesita internet) ---------- */
@@ -52,14 +58,32 @@ function Login() {
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [signup, setSignup] = useState(false)
+  const staff: { id: string; name: string; role: string }[] = s.locked && !s.authError ? s.snap?.staffPins ?? [] : []
+  const [who, setWho] = useState<{ id: string; name: string } | null>(null)
+  const [pin, setPin] = useState('')
+  const [pinErr, setPinErr] = useState<string | null>(null)
+  const closePin = () => { setWho(null); setPin(''); setPinErr(null) }
+  const typePin = async (d: string) => {
+    if (!who || pin.length >= 4) return
+    const next = pin + d
+    setPin(next); setPinErr(null)
+    if (next.length < 4) return
+    const error = await pinLogin(who.id, next)
+    if (error) { setPinErr(error); setPin('') } else go('/app/pos')
+  }
   const submit = async () => { setBusy(true); setErr(await login(s.server, email, pass)); setBusy(false) }
   return (
     <div className="m-login">
       <div className="m-login-card">
         <div className="m-logo"><Icon name="pos" size={28} /></div>
         <h1>Hola de nuevo</h1>
-        <p className="mut">Entra con tu correo.</p>
-        {s.authError ? <div className="err">Tu sesión terminó. Entra otra vez; lo pendiente se guarda.</div> : null}
+        <p className="mut">{staff.length ? 'Entra con tu correo o toca tu nombre.' : 'Entra con tu correo.'}</p>
+        {staff.length ? (
+          <div className="m-staff">
+            {staff.map((e) => <button type="button" key={e.id} onClick={() => setWho(e)}><span>{initials(e.name)}</span>{e.name}</button>)}
+          </div>
+        ) : null}
+        {s.authError && !err ? <div className="err">{(s.authMsg ?? 'Tu sesión terminó').replace(/\.?$/, '.')} Entra con una cuenta activa; lo pendiente no se pierde.</div> : null}
         <form onSubmit={(e) => { e.preventDefault(); void submit() }}>
           <Field label="Correo"><input className="inp" type="email" autoComplete="username" inputMode="email" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
           <Field label="Contraseña">
@@ -71,9 +95,29 @@ function Login() {
           {err ? <div className="err">{err}</div> : null}
           <button className="btn" disabled={busy || !email || !pass}>{busy ? 'Entrando…' : 'Entrar'}</button>
         </form>
-        <div className="m-or"><span>¿Aún no tienes cuenta?</span></div>
-        <button type="button" className="btn ghost m-signup" onClick={() => setSignup(true)}>Crear cuenta</button>
+        {s.locked ? null : (
+          <>
+            <div className="m-or"><span>¿Aún no tienes cuenta?</span></div>
+            <button type="button" className="btn ghost m-signup" onClick={() => setSignup(true)}>Crear cuenta</button>
+          </>
+        )}
       </div>
+      {who ? (
+        <div className="m-sheet-bg" onClick={closePin}>
+          <div className="m-sheet" onClick={(e) => e.stopPropagation()}>
+            <b>Hola, {who.name}</b>
+            <p>Escribe tu PIN.</p>
+            <div className="pin-dots">{[0, 1, 2, 3].map((i) => <i key={i} className={i < pin.length ? 'on' : ''} />)}</div>
+            {pinErr ? <div className="err">{pinErr}</div> : null}
+            <div className="numpad">
+              {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => <button type="button" key={d} onClick={() => void typePin(d)}>{d}</button>)}
+              <button type="button" onClick={closePin} aria-label="Cerrar"><Icon name="x" size={18} /></button>
+              <button type="button" onClick={() => void typePin('0')}>0</button>
+              <button type="button" onClick={() => setPin(pin.slice(0, -1))} aria-label="Borrar"><Icon name="back" size={18} /></button>
+            </div>
+          </div>
+        </div>
+      ) : null}
       {signup ? (
         <div className="m-sheet-bg" onClick={() => setSignup(false)}>
           <div className="m-sheet" onClick={(e) => e.stopPropagation()}>
@@ -109,10 +153,18 @@ function Shell() {
   )
   const bd = (n: number) => (n ? <span className="bd">{n}</span> : null)
   const logo = storageUrl(snap.business.logo)
+  // Pantallas principales: muestran el menú; las demás, "Regresar"
+  const isTab = ['/', '/app', '/app/pos', '/app/pedidos', '/app/ventas', '/app/cotizaciones', '/app/corte', '/app/citas', '/app/catalogo', '/app/categorias', '/app/promociones', '/app/personalizar', '/app/qr', '/app/ticket', '/app/impresora', '/app/empleados', '/app/ajustes', '/app/cuenta', '/app/sync'].includes(route.path)
+  // Al volver a una pantalla, regresa a la altura donde se quedó
+  const rkey = getRouteKey()
+  useEffect(() => {
+    const y = scrollMemo.get(rkey)
+    if (y) requestAnimationFrame(() => { const el = document.querySelector('.m-view .scroll'); if (el) el.scrollTop = y })
+  }, [rkey])
   return (
-    <div className="screen panel wide" style={{ ['--g' as string]: snap.business.accent }}>
+    <div className={`screen panel wide m-app ${isTab ? 'at-tab' : ''}`} style={{ ['--g' as string]: snap.business.accent }}>
       <NotifCtx.Provider value={{ count: unread, clear: () => {} }}>
-      <DrawerProvider drawer={(close) => (
+      <DrawerProvider drawer={(close, more) => (
         <>
           <div className="dh">
             <div className="logo sm" style={logo ? { background: `#fff url(${logo}) center/cover` } : undefined}>{logo ? '' : initials(snap.business.name)}</div>
@@ -122,23 +174,36 @@ function Shell() {
           <div className="dscroll">
             {cashier ? (
               <>
-                {item(close, '/app/pos', 'pos', 'Punto de venta')}
+                {item(close, '/app/pos', 'pos', 'Vender')}
                 {item(close, '/app/pedidos', 'bag', 'Pedidos', bd(orders))}
                 {snap.booking ? item(close, '/app/citas', 'calendar', 'Mis citas', bd(appts)) : null}
+                {item(close, '/app/notificaciones', 'bell', 'Avisos', bd(unread))}
                 {item(close, '/app/cuenta', 'user', 'Mi cuenta')}
               </>
             ) : (
               <>
                 {item(close, '/app', 'grid', 'Inicio')}
-                {item(close, '/app/pos', 'pos', 'Punto de venta')}
+                {item(close, '/app/pos', 'pos', 'Vender')}
                 {item(close, '/app/pedidos', 'bag', 'Pedidos', bd(orders))}
-                {item(close, '/app/ventas', 'receipt', 'Ventas y pagos')}
-                {item(close, '/app/cotizaciones', 'doc', 'Cotizaciones')}
-                {item(close, '/app/corte', 'cash', 'Corte de caja')}
+                {item(close, '/app/ventas', 'receipt', 'Ventas')}
+                {item(close, '/app/cotizaciones', 'doc', 'Cotizar')}
+                {item(close, '/app/corte', 'cash', 'Caja')}
                 {snap.booking ? item(close, '/app/citas', 'calendar', 'Citas', bd(appts)) : null}
+                <button type="button" className="ditem d-more" onClick={more} title="Más opciones"><Icon name="menu" size={19} /> Más</button>
+                <div className="dgrp">Catálogo</div>
                 {item(close, '/app/catalogo', 'tag', snap.business.catalogWord)}
-                {item(close, '/app/negocio', 'store', 'Mi negocio', null, ['/app/personalizar', '/app/promociones', '/app/categorias', '/app/qr', '/app/ticket', '/app/impresora', '/app/empleados', '/app/cuenta'])}
+                {item(close, '/app/categorias', 'list', 'Categorías')}
+                {item(close, '/app/promociones', 'image', 'Promociones')}
+                <div className="dgrp">Mi negocio</div>
+                {item(close, '/app/personalizar', 'palette', 'Personalizar')}
+                {item(close, '/app/qr', 'qr', 'Código QR')}
+                {item(close, '/app/ticket', 'receipt', 'Diseño del ticket')}
+                {item(close, '/app/impresora', 'printer', 'Impresora')}
+                {item(close, '/app/empleados', 'users', 'Empleados')}
+                <div className="dgrp">Configuración</div>
+                {item(close, '/app/notificaciones', 'bell', 'Avisos', bd(unread))}
                 {item(close, '/app/ajustes', 'settings', 'Ajustes')}
+                {item(close, '/app/cuenta', 'user', 'Mi cuenta')}
               </>
             )}
           </div>
@@ -154,10 +219,64 @@ function Shell() {
             {failed ? `${failed} movimiento(s) no se pudieron subir · Revisar` : !s.online ? `Sin conexión · trabajando en el teléfono${pending ? ` · ${pending} por subir` : ''}` : s.syncing ? 'Subiendo…' : `${pending} por subir`}
           </button>
         ) : null}
-        <View key={getRouteKey()} path={route.path} query={route.query} />
+        <div className="m-view" onScrollCapture={(e) => { const t = e.target as HTMLElement; if (t.classList?.contains('scroll')) scrollMemo.set(getRouteKey(), t.scrollTop) }}>
+          <View key={rkey} path={route.path} query={route.query} />
+        </div>
       </DrawerProvider>
       </NotifCtx.Provider>
     </div>
+  )
+}
+
+const scrollMemo = new Map<string, number>()
+
+/** "Más": todo lo que no es vender, en una sola lista. */
+function MoreView() {
+  const s = useStore()
+  const snap = s.snap
+  const cashier = snap.user.role === 'cashier'
+  const pending = s.outbox.length
+  const appts = (snap.pages?.home as any)?.pending ?? 0
+  const logo = storageUrl(snap.business.logo)
+  const row = (href: string, icon: string, title: string, sub: string, n = 0) => (
+    <a href={href} className="lrow" style={{ padding: 12 }} key={href} onClick={(e) => { e.preventDefault(); go(href) }}>
+      <span className="av"><Icon name={icon} size={19} /></span>
+      <div className="li"><b>{title}</b><div className="meta">{sub}</div></div>
+      {n ? <span className="bd">{n}</span> : null}<Icon name="chevR" size={18} />
+    </a>
+  )
+  return (
+    <>
+      <AppBar>
+        <div className="abiz">
+          <div className="logo sm" style={logo ? { background: `#fff url(${logo}) center/cover` } : undefined}>{logo ? '' : initials(snap.business.name)}</div>
+          <div style={{ minWidth: 0 }}><b>{snap.business.name}</b><small>{snap.user.name} · {ROLE_LABEL[snap.user.role] ?? ''}</small></div>
+        </div>
+      </AppBar>
+      <div className="scroll pad narrow">
+        {cashier ? (
+          <>
+            {snap.booking ? row('/app/citas', 'calendar', 'Mis citas', 'Tu agenda del día', appts) : null}
+            {row('/app/cuenta', 'user', 'Mi cuenta', 'Tu correo y contraseña')}
+          </>
+        ) : (
+          <>
+            {row('/app/cotizaciones', 'doc', 'Cotizaciones', 'Presupuestos para tus clientes')}
+            {row('/app/corte', 'cash', 'Corte de caja', 'Efectivo del turno y cierre')}
+            {snap.booking ? row('/app/citas', 'calendar', 'Citas', 'Agenda y solicitudes', appts) : null}
+            {row('/app/catalogo', 'tag', snap.business.catalogWord, 'Productos, precios y existencias')}
+            {row('/app/negocio', 'store', 'Mi negocio', 'Página, ticket, impresora y empleados')}
+            {row('/app/ajustes', 'settings', 'Ajustes', 'Impuestos y funciones')}
+          </>
+        )}
+        <div className="sec">Este dispositivo</div>
+        {row('/app/sync', 'refresh', 'Respaldo', pending ? `${pending} movimiento(s) por subir` : 'Todo está respaldado', pending)}
+        <button type="button" className="lrow m-out" style={{ padding: 12 }} onClick={() => void logout()}>
+          <span className="av"><Icon name="logout" size={19} /></span>
+          <div className="li"><b>Salir</b><div className="meta">Cambiar de persona; nada se borra</div></div>
+        </button>
+      </div>
+    </>
   )
 }
 
@@ -195,8 +314,9 @@ function View({ path, query }: { path: string; query: URLSearchParams }) {
   if (path === '/app/citas/nueva') return show(pg['cita-nueva'], (x) => <V.NewAppointmentView {...x} day={query.get('d') ?? undefined} />, 'Nueva cita', '/app/citas')
   if (path === '/app/citas/ajustes') return show(pg['citas-ajustes'], (x) => <V.BookingSettingsView {...x} />, 'Configurar agenda', '/app/citas')
   if (path.startsWith('/app/citas/')) return show(pg[`cita:${seg('/app/citas/')}`], (x) => <V.AppointmentView {...x} />, 'Detalle de cita', '/app/citas')
-  if (!manager) return path === '/app' ? <PosView /> : <NoData title="Sin acceso" back="/app/pos" />
-  if (path === '/app' || path === '/') return show(pg.home, (d) => <V.HomeView {...d} />, 'Inicio')
+  if (path === '/app') return manager ? show(pg.home, (d) => <V.HomeView {...d} />, 'Inicio') : <MoreView />
+  if (path === '/') return <PosView />
+  if (!manager) return <NoData title="Sin acceso" back="/app/pos" />
   if (path === '/app/corte') return show(pg.corte, (d) => <V.CashCutView {...d} />, 'Corte de caja')
   if (path === '/app/catalogo') return show(pg.catalogo, (d) => <V.CatalogView {...d} />, snap.business.catalogWord)
   if (path.startsWith('/app/catalogo/')) return show(pg[`producto:${seg('/app/catalogo/')}`], (d) => <V.ProductView {...d} />, snap.business.catalogWord, '/app/catalogo')
@@ -211,10 +331,10 @@ function View({ path, query }: { path: string; query: URLSearchParams }) {
   if (path === '/app/ajustes') return show(pg.ajustes, (d) => <V.SettingsView {...d} />, 'Ajustes')
   if (path === '/app/ajustes/impuestos') return show(pg.ajustes, (d) => <V.TaxView {...d} />, 'Impuestos', '/app/ajustes')
   if (path === '/app/ajustes/campos') return show(pg.ajustes, (d) => <V.FieldsView {...d} />, 'Campos personalizados', '/app/ajustes')
-  if (path === '/app/ventas') return <VentasView filter={query.get('f') ?? 'todas'} />
+  if (path === '/app/ventas') return <VentasView filter={query.get('f') ?? 'hoy'} />
   if (path.startsWith('/app/ventas/')) {
     const id = seg('/app/ventas/')
-    return pg[`venta:${id}`] ? <V.SaleView {...pg[`venta:${id}`]} /> : <VentaDetail id={id} />
+    return pg[`venta:${id}`] ? <V.SaleView {...pg[`venta:${id}`]} products={snap.pos?.products ?? []} /> : <VentaDetail id={id} />
   }
   if (path === '/app/cotizaciones') {
     const f = query.get('f') ?? 'todas'
@@ -250,8 +370,8 @@ function WebOrdersView({ f }: { f: string }) {
 function PedidosTabs({ tab, pending }: { tab: 'pos' | 'web'; pending: number }) {
   return (
     <div className="pos-mode ped-tabs" role="tablist" aria-label="Tipo de pedido">
-      <a role="tab" aria-selected={tab === 'pos'} className={tab === 'pos' ? 'on' : ''} href="/app/pedidos?t=pos" onClick={(e) => { e.preventDefault(); go('/app/pedidos?t=pos', true) }}>Pedidos del punto de venta</a>
-      <a role="tab" aria-selected={tab === 'web'} className={tab === 'web' ? 'on' : ''} href="/app/pedidos?t=web" onClick={(e) => { e.preventDefault(); go('/app/pedidos?t=web', true) }}>Solicitudes en línea{pending ? <i className="ped-n">{pending}</i> : null}</a>
+      <a role="tab" aria-selected={tab === 'pos'} className={tab === 'pos' ? 'on' : ''} href="/app/pedidos?t=pos" onClick={(e) => { e.preventDefault(); go('/app/pedidos?t=pos', true) }}>Punto de venta</a>
+      <a role="tab" aria-selected={tab === 'web'} className={tab === 'web' ? 'on' : ''} href="/app/pedidos?t=web" onClick={(e) => { e.preventDefault(); go('/app/pedidos?t=web', true) }}>En línea{pending ? <i className="ped-n">{pending}</i> : null}</a>
     </div>
   )
 }
@@ -262,7 +382,8 @@ function PosView() {
   const ticket = useMemo(() => ({ ...snap.ticket, business: { name: snap.business.name, logo: storageUrl(snap.business.logo) } }), [snap])
   return (
     <Pos products={p.products} cats={p.cats} hasSession rate={p.rate} orderTypes={p.orderTypes} mode={p.mode} cashier={snap.user.name} device={snap.device}
-      searchPh={p.searchPh} ticket={ticket} autoPrint={false} appointment={null} whatsapp={null} globalMode={p.globalMode} fieldSuggestions={p.fieldSuggestions} canQuote={snap.canQuote} />
+      searchPh={p.searchPh} ticket={ticket} autoPrint={false} appointment={null} whatsapp={null} globalMode={p.globalMode} fieldSuggestions={p.fieldSuggestions} canQuote={snap.canQuote}
+      draftKey={`pos-draft:${snap.business.id}:${snap.user.id ?? snap.user.name}`} />
   )
 }
 
@@ -276,7 +397,7 @@ function PedidosView({ filter }: { filter: string }) {
   return (
     <>
       <AppBar back={snap.user.role === 'cashier' ? '/app/pos' : '/app'} title="Pedidos"
-        right={<button className="btn sm" style={{ width: 'auto', padding: '0 14px' }} onClick={() => go('/app/pos')}>Nuevo pedido</button>} />
+        right={<button className="btn sm" style={{ width: 'auto', padding: '0 14px' }} onClick={() => go('/app/pos')} aria-label="Nuevo pedido"><Icon name="plus" size={16} /><span className="hide-xs"> Nuevo</span></button>} />
       <div className="scroll pad">
         <PedidosTabs tab="pos" pending={(snap.pages?.['pedidos-web:pending'] as any)?.pending ?? 0} />
         <PreorderList rows={rows} filter={f} canManage={snap.user.role !== 'cashier'}
@@ -287,26 +408,49 @@ function PedidosView({ filter }: { filter: string }) {
 }
 
 const ST: Record<string, [string, string]> = { paid: ['pagada', 'Liquidada'], partial: ['parcial', 'Pago parcial'], pending: ['pendiente', 'Pendiente'], cancelled: ['cancelada', 'Cancelada'] }
-function VentasView({ filter }: { filter: string }) {
+function VentasView({ filter: raw }: { filter: string }) {
   const snap = useStore().snap
+  const [q, setQ] = useState('')
   const all: any[] = snap.sales ?? []
-  const F: [string, string][] = [['todas', 'Todas'], ['saldo', 'Con saldo'], ['subir', 'Por subir']]
-  const rows = all.filter((s) => filter === 'todas' || (filter === 'saldo' && Number(s.balance) > 0 && s.status !== 'cancelled') || (filter === 'subir' && s.pending))
+  const F: [string, string][] = [...SALE_FILTERS, ...(all.some((s) => s.pending) ? [['subir', 'Por subir'] as [string, string]] : [])]
+  const filter = F.some(([k]) => k === raw) ? raw : 'hoy'
+  const today = new Date().toDateString()
+  const term = q.trim().toLowerCase()
+  // "V-0012", "12" o "0012" buscan el folio; cualquier otro texto, el nombre del cliente
+  const num = /^(v-?)?0*(\d{1,7})$/i.exec(term)?.[2]
+  const rows = term
+    ? all.filter((s) => (num && String(s.folio) === num) || (s.customer ?? '').toLowerCase().includes(term))
+    : all.filter((s) => filter === 'todas' || (filter === 'hoy' && new Date(s.date).toDateString() === today) || (filter === 'saldo' && Number(s.balance) > 0 && s.status !== 'cancelled')
+      || (filter === 'devoluciones' && s.returns > 0) || (filter === 'subir' && s.pending))
+  const live = rows.filter((s) => s.status !== 'cancelled')
+  const sum = live.reduce((a, s) => a + Number(s.total) - Number(s.returned ?? 0), 0)
+  const owed = live.reduce((a, s) => a + Number(s.balance), 0)
   return (
     <>
-      <AppBar title="Ventas y pagos" />
+      <AppBar title={<>Ven<span>tas</span></>} />
       <div className="scroll">
-        <div className="chips">{F.map(([k, l]) => <a key={k} href="#" className={`chip ${filter === k ? 'on' : ''}`} onClick={(e) => { e.preventDefault(); go(`/app/ventas?f=${k}`, true) }}>{l}</a>)}</div>
-        <div className="pad cards">
-          {rows.map((s) => (
-            <a href="#" key={s.id} className="qcard" style={{ display: 'block' }} onClick={(e) => { e.preventDefault(); go(`/app/ventas/${encodeURIComponent(s.id)}`) }}>
-              <div className="t"><span className="f">{folio('V', s.folio)} · {s.source === 'quote' ? 'De cotización' : s.source === 'encargo' ? 'Pedido' : 'Punto de venta'}</span>
-                {s.pending ? <span className="st espera">Por subir</span> : <span className={`st ${ST[s.status]?.[0] ?? ''}`}>{ST[s.status]?.[1] ?? s.status}</span>}</div>
-              <div className="c">{s.customer || 'Venta de mostrador'}</div>
-              <div className="b"><span>{s.deliveryAt ? `Entrega ${fmtDateTime(s.deliveryAt)}` : fmtDateTime(s.date)}{Number(s.balance) > 0 && s.status !== 'cancelled' ? ` · falta ${money(s.balance)}` : ''}</span><b>{money(s.total)}</b></div>
-            </a>
-          ))}
-          {rows.length === 0 ? <div className="empty">No hay ventas con este filtro.</div> : null}
+        <div className="pad">
+          <label className="search">
+            <Icon name="search" size={18} />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar folio o cliente" aria-label="Buscar ticket por folio o cliente" />
+            {q ? <button type="button" className="ibtn sm" style={{ border: 0 }} aria-label="Limpiar búsqueda" onClick={() => setQ('')}><Icon name="x" size={14} /></button> : null}
+          </label>
+        </div>
+        {term ? <div className="pad rt-found"><span>{rows.length ? `${rows.length} resultado${rows.length === 1 ? '' : 's'}` : 'Sin resultados'}</span></div>
+          : <div className="chips">{F.map(([k, l]) => <a key={k} href="#" className={`chip ${filter === k ? 'on' : ''}`} onClick={(e) => { e.preventDefault(); go(`/app/ventas?f=${k}`, true) }}>{l}</a>)}</div>}
+        <div className="pad">
+          {!term && rows.length ? (
+            <div className="sl-sum">
+              <span>{filter === 'saldo' ? 'Por cobrar' : filter === 'hoy' ? 'Vendido hoy' : 'Total'}</span>
+              <b>{money(filter === 'saldo' ? owed : sum)}</b>
+              <small>{live.length} {live.length === 1 ? 'venta' : 'ventas'}</small>
+            </div>
+          ) : null}
+          {rows.length ? (
+            <div className="sl">{rows.map((s) => (
+              <SaleRow key={s.id} href={`/app/ventas/${encodeURIComponent(s.id)}`} s={{ folio: s.folio, source: s.source, customer: s.customer, status: s.status, total: s.total, balance: s.balance, date: s.date, returned: s.returned ?? '0', returns: s.returns ?? 0, pending: !!s.pending }} />
+            ))}</div>
+          ) : !term ? <div className="empty">{filter === 'hoy' ? 'Aún no hay ventas hoy.' : 'No hay ventas aquí.'}</div> : null}
         </div>
       </div>
     </>
@@ -317,12 +461,16 @@ function VentaDetail({ id }: { id: string }) {
   const snap = useStore().snap
   const toast = useToast()
   const [pay, setPay] = useState(false)
+  const [ret, setRet] = useState(false)
   const tk = useRef<HTMLDivElement>(null)
   const s = (snap.sales ?? []).find((x: any) => x.id === id)
   const pre = (snap.preorders ?? []).find((x: any) => x.id === id)
   if (!s && !pre) return <><AppBar back="/app/ventas" title="Venta" /><div className="scroll pad"><div className="empty">Esta venta ya no está en el teléfono.</div></div></>
   const rec = s ?? { ...pre, date: pre.deliveryAt, subtotal: pre.total, tax: '0', items: pre.items.map((i: any) => ({ ...i, unit_price: '0', line_total: '0' })) }
   const pct = Number(rec.total) > 0 ? Math.min(100, Math.round((Number(rec.paid) / Number(rec.total)) * 100)) : 0
+  // Devolución o cambio: dueño o administrador, en ventas ya subidas que aún tengan algo por devolver
+  const retItems = s ? (s.items as any[]).filter((i) => i.id).map((i) => ({ id: i.id, title: i.title, qty: String(i.qty), returned: String(i.returned ?? 0), line_total: String(i.line_total), sale_unit: i.sale_unit, opts: i.opts ?? [] })) : []
+  const canReturn = !!s && !s.pending && s.status !== 'cancelled' && snap.user.role !== 'cashier' && retItems.some((i) => Number(i.qty) - Number(i.returned) > 0)
   const ticketSale: TicketSale = {
     folio: rec.folio, date: rec.date, items: rec.items, subtotal: rec.subtotal, tax: rec.tax, total: rec.total, payments: (rec.payments ?? []).map((p: any) => ({ method: p.method, amount: p.amount })),
     cash_received: rec.cashReceived ?? null, change: rec.change ?? null, balance: rec.balance,
@@ -352,12 +500,17 @@ function VentaDetail({ id }: { id: string }) {
         </div>
         <div className="sec">Historial de pagos</div>
         <div className="box"><PaymentHistory total={rec.total} payments={rec.payments ?? []} preorder={!!pre} /></div>
+        {canReturn ? <button className="btn ghost rt-btn" onClick={() => setRet(true)}><Icon name="undo" size={18} /> Devolución o cambio</button> : null}
         {s ? <button className="btn ghost sm" onClick={() => tk.current && exportJpg(tk.current, `ticket-${folio('V', rec.folio)}.jpg`, true).catch(() => toast('No se pudo generar la imagen', true))}><Icon name="download" size={16} /> Ticket JPG</button> : null}
         <div style={{ position: 'absolute', left: -9999, top: 0 }}>
           <div ref={tk} className="tk-export"><Ticket s={snap.ticket.settings} sale={ticketSale} business={{ name: snap.business.name, logo: storageUrl(snap.business.logo) }} qrUrl={snap.ticket.qrUrl} qrLabel={snap.ticket.qrLabel} taxRate={snap.ticket.taxRate} cashier={snap.user.name} device={snap.device} /></div>
         </div>
       </div>
       {pay ? <PaymentSheet saleId={rec.id} balance={rec.balance} onClose={() => setPay(false)} /> : null}
+      {ret && s ? (
+        <ReturnSheet saleId={s.id} refundable={String(Math.max(0, Number(s.paid) - Number(s.returned ?? 0)))} products={snap.pos?.products ?? []} rate={Number(snap.pos?.rate ?? 16)}
+          items={retItems} onClose={() => setRet(false)} />
+      ) : null}
     </>
   )
 }

@@ -42,7 +42,7 @@ export function Shell(p: ShellProps) {
     <div className={`screen panel wide ${collapsed ? 'collapsed' : ''}`} style={{ ['--g' as string]: p.business.accent }}>
       <NotifCtx.Provider value={notif}>
       <DrawerProvider
-        drawer={(close) => (
+        drawer={(close, more) => (
           <>
             <div className="dh">
               <div className="logo sm" style={p.business.logo ? { background: `#fff url(${p.business.logo}) center/cover` } : undefined}>{p.business.logo ? '' : initials(p.business.name)}</div>
@@ -55,23 +55,36 @@ export function Shell(p: ShellProps) {
             <div className="dscroll">
               {cashier ? (
                 <>
-                  {item(close, '/app/pos', 'pos', 'Punto de venta')}
+                  {item(close, '/app/pos', 'pos', 'Vender')}
                   {item(close, '/app/pedidos', 'bag', 'Pedidos', p.orders ? <span className="bd">{p.orders}</span> : null)}
                   {p.booking ? item(close, '/app/citas', 'calendar', 'Mis citas', p.pending ? <span className="bd">{p.pending}</span> : null) : null}
+                  {item(close, '/app/notificaciones', 'bell', 'Avisos', unread ? <span className="bd">{unread}</span> : null)}
                   {item(close, '/app/cuenta', 'user', 'Mi cuenta')}
                 </>
               ) : (
                 <>
                   {item(close, '/app', 'grid', 'Inicio')}
-                  {p.role === 'super' ? null : item(close, '/app/pos', 'pos', 'Punto de venta')}
+                  {p.role === 'super' ? null : item(close, '/app/pos', 'pos', 'Vender')}
                   {item(close, '/app/pedidos', 'bag', 'Pedidos', p.orders ? <span className="bd">{p.orders}</span> : null)}
-                  {item(close, '/app/ventas', 'receipt', 'Ventas y pagos')}
-                  {item(close, '/app/cotizaciones', 'doc', 'Cotizaciones')}
-                  {item(close, '/app/corte', 'cash', 'Corte de caja')}
+                  {item(close, '/app/ventas', 'receipt', 'Ventas')}
+                  {item(close, '/app/cotizaciones', 'doc', 'Cotizar')}
+                  {item(close, '/app/corte', 'cash', 'Caja')}
                   {p.booking ? item(close, '/app/citas', 'calendar', 'Citas', p.pending ? <span className="bd">{p.pending}</span> : null) : null}
+<button type="button" className="ditem d-more" onClick={more} title="Más opciones"><Icon name="menu" size={19} /> Más</button>
+                  <div className="dgrp">Catálogo</div>
                   {item(close, '/app/catalogo', 'tag', p.catalogWord)}
-                  {item(close, '/app/negocio', 'store', 'Mi negocio', null, ['/app/personalizar', '/app/promociones', '/app/categorias', '/app/qr', '/app/ticket', '/app/impresora', '/app/empleados', '/app/cuenta'])}
+                  {item(close, '/app/categorias', 'list', 'Categorías')}
+                  {item(close, '/app/promociones', 'image', 'Promociones')}
+                  <div className="dgrp">Mi negocio</div>
+                  {item(close, '/app/personalizar', 'palette', 'Personalizar')}
+                  {item(close, '/app/qr', 'qr', 'Código QR')}
+                  {item(close, '/app/ticket', 'receipt', 'Diseño del ticket')}
+                  {item(close, '/app/impresora', 'printer', 'Impresora')}
+                  {item(close, '/app/empleados', 'users', 'Empleados')}
+                  <div className="dgrp">Configuración</div>
+                  {item(close, '/app/notificaciones', 'bell', 'Avisos', unread ? <span className="bd">{unread}</span> : null)}
                   {item(close, '/app/ajustes', 'settings', 'Ajustes')}
+                  {item(close, '/app/cuenta', 'user', 'Mi cuenta')}
                 </>
               )}
             </div>

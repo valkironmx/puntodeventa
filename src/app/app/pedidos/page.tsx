@@ -19,8 +19,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
 
   const tabs = hasPos ? (
     <div className="pos-mode ped-tabs" role="tablist" aria-label="Tipo de pedido">
-      <Link role="tab" aria-selected={tab === 'pos'} className={tab === 'pos' ? 'on' : ''} href="/app/pedidos?t=pos">Pedidos del punto de venta</Link>
-      <Link role="tab" aria-selected={tab === 'web'} className={tab === 'web' ? 'on' : ''} href="/app/pedidos?t=web">Solicitudes en línea{n ? <i className="ped-n">{n}</i> : null}</Link>
+      <Link role="tab" aria-selected={tab === 'pos'} className={tab === 'pos' ? 'on' : ''} href="/app/pedidos?t=pos">Punto de venta</Link>
+      <Link role="tab" aria-selected={tab === 'web'} className={tab === 'web' ? 'on' : ''} href="/app/pedidos?t=web">En línea{n ? <i className="ped-n">{n}</i> : null}</Link>
     </div>
   ) : null
 

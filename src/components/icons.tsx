@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react'
 const P: Record<string, string> = {
   menu: 'M4 6h16M4 12h16M4 18h16',
   back: 'm15 18-6-6 6-6',
+  chevD: 'm6 9 6 6 6-6',
   chevR: 'm9 18 6-6-6-6',
   search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3',
   share: 'M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v14',
@@ -56,6 +57,9 @@ const P: Record<string, string> = {
   bell: 'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.300 21a1.940 1.940 0 0 0 3.400 0',
   megaphone: 'm3 11 18-5v12L3 14v-3zM11.600 16.800a3 3 0 1 1-5.800-1.600',
   list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
+  alert: 'M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01',
+  undo: 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
+  trend: 'M22 7l-8.5 8.5-5-5L2 17M16 7h6v6',
 }
 
 export type IconName = keyof typeof P

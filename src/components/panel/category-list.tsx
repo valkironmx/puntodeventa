@@ -18,10 +18,10 @@ export function CategoryList({ cats, canDelete, items }: { cats: { id: string; n
         <button className="btn sm" style={{ width: 110 }} disabled={busy || !name.trim()} onClick={async () => { if (await run(saveCategoryAction({ name, visible: true }), 'Categoría agregada')) setName('') }}>Agregar</button>
       </div>
       {cats.map((c, i) => (
-        <div className="lrow" key={c.id} style={{ padding: 12 }}>
-          <div style={{ display: 'flex', flexDirection: 'column' }}>
-            <button disabled={i === 0} onClick={() => run(moveCategoryAction(c.id, -1))} style={{ border: 0, background: 'none', cursor: 'pointer', opacity: i === 0 ? 0.25 : 1 }} aria-label="Subir"><Icon name="back" size={15} style={{ transform: 'rotate(90deg)' }} /></button>
-            <button disabled={i === cats.length - 1} onClick={() => run(moveCategoryAction(c.id, 1))} style={{ border: 0, background: 'none', cursor: 'pointer', opacity: i === cats.length - 1 ? 0.25 : 1 }} aria-label="Bajar"><Icon name="back" size={15} style={{ transform: 'rotate(-90deg)' }} /></button>
+        <div className="lrow cat-row" key={c.id} style={{ padding: 12 }}>
+          <div className="cat-move">
+            <button disabled={i === 0} onClick={() => run(moveCategoryAction(c.id, -1))} aria-label="Subir"><Icon name="back" size={15} style={{ transform: 'rotate(90deg)' }} /></button>
+            <button disabled={i === cats.length - 1} onClick={() => run(moveCategoryAction(c.id, 1))} aria-label="Bajar"><Icon name="back" size={15} style={{ transform: 'rotate(-90deg)' }} /></button>
           </div>
           <div className="li"><b>{c.name}</b><div className="meta">{c.n} {items}{c.visible ? '' : ' · oculta'}</div></div>
           <button className="ibtn sm" onClick={() => rename(c)} aria-label="Renombrar"><Icon name="edit" size={15} /></button>

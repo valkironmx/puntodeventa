@@ -15,7 +15,7 @@ export interface TicketSale {
   balance?: string | number | null
   preorder?: { customer: string; phone?: string | null; deliveryAt: string; notes?: string | null; fields?: { label: string; value: string }[] } | null
 }
-export const METHOD: Record<string, string> = { cash: 'Efectivo', card: 'Tarjeta', transfer: 'Transferencia' }
+export const METHOD: Record<string, string> = { cash: 'Efectivo', card: 'Tarjeta', transfer: 'Transferencia', exchange: 'Saldo a favor (cambio)' }
 
 /** Ticket en blanco y negro (PLAN §8.12). 58 mm = 384 dots, 80 mm = 576 dots. */
 export function Ticket({ s, sale, business, cashier, device, qrUrl, qrLabel, taxRate, printable }: {

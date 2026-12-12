@@ -41,7 +41,7 @@ export async function buildMobile() {
   await esbuild.build({
     entryPoints: { app: path.join(root, 'src/mobile/main.tsx') },
     outdir: out, bundle: true, minify: true, format: 'iife', target: ['chrome89', 'safari15'], jsx: 'automatic', legalComments: 'none',
-    loader: { '.woff2': 'file', '.woff': 'file' }, assetNames: 'assets/[name]-[hash]',
+    loader: { '.woff2': 'file', '.woff': 'file', '.ttf': 'file' }, assetNames: 'assets/[name]-[hash]',
     tsconfig: path.join(root, 'tsconfig.json'),
     define: { __SERVER__: JSON.stringify(server), 'process.env.NODE_ENV': '"production"', ...publicEnv() },
     banner: { js: 'var process=globalThis.process||{env:{}};' },

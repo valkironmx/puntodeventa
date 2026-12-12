@@ -1,0 +1,5 @@
+/* Tipografía del sistema: Inter (licencia libre OFL). Muy legible en pantallas de caja y con números de ancho fijo. */
+@font-face{font-family:'App Sans';font-style:normal;font-display:swap;font-weight:100 449;src:url('./fonts/inter-400.ttf') format('truetype')}
+@font-face{font-family:'App Sans';font-style:normal;font-display:swap;font-weight:450 549;src:url('./fonts/inter-500.ttf') format('truetype')}
+@font-face{font-family:'App Sans';font-style:normal;font-display:swap;font-weight:550 649;src:url('./fonts/inter-600.ttf') format('truetype')}
+@font-face{font-family:'App Sans';font-style:normal;font-display:swap;font-weight:650 900;src:url('./fonts/inter-700.ttf') format('truetype')}

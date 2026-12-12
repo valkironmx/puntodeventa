@@ -23,6 +23,7 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
   return (
     <Pos products={products.map((r) => r.p)} cats={cats.map((c) => ({ id: c.id, name: c.name }))} hasSession={!!session} rate={Number(b.tax_rate)}
       orderTypes={modeDefaults(b).orderTypes} mode={b.mode} cashier={ctx.membership?.display_name ?? ''} device={ctx.session.deviceLabel}
-      searchPh={`Buscar ${ctx.terms.item}...`} ticket={t} autoPrint={!!t.settings.auto_print} appointment={appt} whatsapp={b.contact?.whatsapp ?? null} globalMode={b.tax_mode_global} fieldSuggestions={b.features?.custom_field_labels ?? modeDefaults(b).customFields} canQuote={ctx.role !== 'cashier'} />
+      searchPh={`Buscar ${ctx.terms.item}...`} ticket={t} autoPrint={!!t.settings.auto_print} appointment={appt} whatsapp={b.contact?.whatsapp ?? null} globalMode={b.tax_mode_global} fieldSuggestions={b.features?.custom_field_labels ?? modeDefaults(b).customFields} canQuote={ctx.role !== 'cashier'}
+      draftKey={ctx.membership ? `pos-draft:${b.id}:${ctx.membership.id}` : null} />
   )
 }

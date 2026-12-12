@@ -3,6 +3,8 @@ import { useRef, useState } from 'react'
 import { cancelSaleAction, setDeliveredAction, updatePreorderAction } from '@/app/actions/sales'
 import { DateField, FieldsEditor, PhoneInput } from '@/components/inputs'
 import { PaymentHistory, PaymentSheet } from '@/components/panel/payments'
+import { ReturnList, ReturnSheet } from '@/components/panel/return-sheet'
+import type { PubProduct } from '@/components/catalog/catalog-client'
 import { ORDER_TYPE_LABELS } from '@/lib/mode-defaults'
 import { Icon } from '@/components/icons'
 import { METHOD, Ticket, type TicketSettings } from '@/components/ticket/ticket'
@@ -11,22 +13,26 @@ import { exportJpg } from '@/lib/export-image'
 import { fmtDateTime, folio, qtyLabel } from '@/lib/format'
 import { money } from '@/lib/money'
 
-interface Sale { delivered_at: string | null; order_type: string; delivery_at: string | null; phone: string | null; notes: string | null; fields: { label: string; value: string }[]; id: string; folio: number; status: string; source: string; quoteFolio: number | null; customer: string | null; subtotal: string; tax: string; total: string; paid: string; balance: string; date: string; cash_received: string | null; change: string | null; cashier: string }
-interface Item { list_price: string | null; title: string; qty: string; unit_price: string; line_total: string; sale_unit: string; opts: string[]; notes: string | null }
+interface Sale { delivered_at: string | null; order_type: string; delivery_at: string | null; phone: string | null; notes: string | null; fields: { label: string; value: string }[]; id: string; folio: number; status: string; source: string; quoteFolio: number | null; customer: string | null; subtotal: string; tax: string; total: string; paid: string; balance: string; date: string; cash_received: string | null; change: string | null; cashier: string; returned?: string }
+interface Item { id?: string; returned?: string; list_price: string | null; title: string; qty: string; unit_price: string; line_total: string; sale_unit: string; opts: string[]; notes: string | null }
+type Ret = Parameters<typeof ReturnList>[0]['returns'][number]
 interface Pay { id: string; amount: string; method: string; note: string | null; by: string; date: string; initial: boolean }
 
-export function SaleDetail({ sale, items, payments, ticket, canCancel, device, orderTypes, fieldSuggestions }: {
-  sale: Sale; items: Item[]; payments: Pay[]; canCancel: boolean; device: string; orderTypes: string[]; fieldSuggestions: string[]
+export function SaleDetail({ sale, items, payments, ticket, canCancel, device, orderTypes, fieldSuggestions, returns = [], canReturn = false, products = [], rate }: {
+  sale: Sale; items: Item[]; payments: Pay[]; canCancel: boolean; returns?: Ret[]; canReturn?: boolean; products?: PubProduct[]; rate?: number; device: string; orderTypes: string[]; fieldSuggestions: string[]
   ticket: { settings: TicketSettings; business: { name: string; logo: string | null }; qrUrl: string; qrLabel: string; taxRate: number }
 }) {
   const [pay, setPay] = useState(false)
   const [edit, setEdit] = useState(false)
+  const [ret, setRet] = useState(false)
   const tkRef = useRef<HTMLDivElement>(null)
   const { run, busy } = useAction()
   const toast = useToast()
   const pct = Number(sale.total) > 0 ? Math.min(100, Math.round((Number(sale.paid) / Number(sale.total)) * 100)) : 0
   const cancelled = sale.status === 'cancelled'
   const balance = Number(sale.balance)
+  const returned = Number(sale.returned ?? 0)
+  const left = items.some((i) => i.id && Number(i.qty) - Number(i.returned ?? 0) > 0.0001)
   return (
     <>
       <div className="scroll pad narrow">
@@ -39,7 +45,7 @@ export function SaleDetail({ sale, items, payments, ticket, canCancel, device, o
             {sale.notes ? <p className="mut" style={{ margin: '8px 0 0', whiteSpace: 'pre-wrap' }}>{sale.notes}</p> : null}
             {sale.delivered_at ? <div className="kv"><span>Entregado</span><b>{fmtDateTime(sale.delivered_at)}</b></div> : null}
             {sale.status !== 'cancelled' ? (
-              <div className="rowbtn" style={{ marginTop: 12, flexWrap: 'wrap' }}>
+              <div className="rowbtn wrap" style={{ marginTop: 12 }}>
                 <button className="btn ghost sm" onClick={() => setEdit(true)}><Icon name="edit" size={15} /> Editar pedido</button>
                 <button className="btn ghost sm" disabled={busy} onClick={() => (sale.delivered_at || Number(sale.balance) <= 0 || confirm(`Aún debe ${money(sale.balance)}. ¿Marcar como entregado de todos modos?`)) && run(setDeliveredAction(sale.id, !sale.delivered_at), sale.delivered_at ? 'Pedido marcado como pendiente' : 'Pedido entregado')}>
                   <Icon name={sale.delivered_at ? 'refresh' : 'check'} size={15} /> {sale.delivered_at ? 'Deshacer entrega' : 'Marcar como entregado'}
@@ -53,14 +59,14 @@ export function SaleDetail({ sale, items, payments, ticket, canCancel, device, o
           <small>{cancelled ? 'Venta cancelada' : balance > 0 ? 'Falta por liquidar' : 'Venta liquidada'}</small>
           <div className="big">{money(cancelled ? 0 : sale.balance)}</div>
           <div className="bar"><i style={{ width: `${pct}%` }} /></div>
-          <div className="row2"><div>Total<b>{money(sale.total)}</b></div><div>Pagado<b>{money(sale.paid)}</b></div><div>Avance<b>{pct}%</b></div></div>
+          <div className="row2"><div>Total<b>{money(sale.total)}</b></div><div>Pagado<b>{money(sale.paid)}</b></div>{returned > 0 ? <div>Devuelto<b>−{money(returned)}</b></div> : <div>Avance<b>{pct}%</b></div>}</div>
         </div>
         {!cancelled && balance > 0 ? <button className="btn" onClick={() => setPay(true)}><Icon name="plus" /> Registrar pago</button> : null}
         <div className="sec">Partidas</div>
         <div className="box">
           {items.map((i, k) => (
             <div className="qline" key={k}>
-              <div className="n"><b>{i.title}{i.list_price != null ? <span className="special">Precio especial · antes {money(i.list_price)}</span> : null}</b><small>{[qtyLabel(i.qty, i.sale_unit) + ' × ' + money(i.unit_price), ...i.opts, i.notes].filter(Boolean).join(' · ')}</small></div>
+              <div className="n"><b>{i.title}{i.list_price != null ? <span className="special">Precio especial · antes {money(i.list_price)}</span> : null}</b><small>{[qtyLabel(i.qty, i.sale_unit) + ' × ' + money(i.unit_price), ...i.opts, i.notes].filter(Boolean).join(' · ')}</small>{Number(i.returned ?? 0) > 0 ? <span className="rt-tag"><Icon name="undo" size={12} /> Devuelto: {qtyLabel(i.returned as string, i.sale_unit)}</span> : null}</div>
               <div className="r"><b>{money(i.line_total)}</b></div>
             </div>
           ))}
@@ -68,15 +74,24 @@ export function SaleDetail({ sale, items, payments, ticket, canCancel, device, o
           <div className="kv"><span>IVA {ticket.taxRate}%</span><b>{money(sale.tax)}</b></div>
           <div className="kv big"><span>Total</span><b>{money(sale.total)}</b></div>
         </div>
+        {returns.length ? (
+          <>
+            <div className="sec">Devoluciones</div>
+            <ReturnList returns={returns} />
+          </>
+        ) : null}
         <div className="sec">Historial de pagos</div>
         <div className="box">
           <PaymentHistory total={sale.total} payments={payments} preorder={sale.source === 'encargo'} />
         </div>
+        {canReturn && !cancelled && left ? (
+          <button className="btn ghost rt-btn" onClick={() => setRet(true)}><Icon name="undo" size={17} /> Devolución o cambio</button>
+        ) : null}
         <div className="rowbtn">
-          <button className="btn ghost sm" onClick={() => tkRef.current && exportJpg(tkRef.current, `ticket-${folio('V', sale.folio)}.jpg`).catch(() => toast('No se pudo generar la imagen', true))}><Icon name="download" size={16} /> Descargar ticket JPG</button>
-          <button className="btn ghost sm" onClick={() => window.print()}><Icon name="printer" size={16} /> Imprimir ticket</button>
+          <button className="btn ghost sm" onClick={() => tkRef.current && exportJpg(tkRef.current, `ticket-${folio('V', sale.folio)}.jpg`).catch(() => toast('No se pudo generar la imagen', true))}><Icon name="download" size={16} /> Descargar JPG</button>
+          <button className="btn ghost sm" onClick={() => window.print()}><Icon name="printer" size={16} /> Imprimir</button>
         </div>
-        {canCancel && !cancelled ? (
+        {canCancel && !cancelled && !returns.length ? (
           <div className="danger"><button className="del" disabled={busy} onClick={() => confirm('¿Cancelar esta venta? Se regresan las existencias al inventario.') && run(cancelSaleAction(sale.id), 'Venta cancelada')}><Icon name="x" size={15} /> Cancelar venta</button></div>
         ) : null}
 
@@ -93,6 +108,8 @@ export function SaleDetail({ sale, items, payments, ticket, canCancel, device, o
         </div>
       </div>
       {edit ? <EditPreorder sale={sale} orderTypes={orderTypes} suggestions={fieldSuggestions} onClose={() => setEdit(false)} /> : null}
+      {ret ? <ReturnSheet saleId={sale.id} products={products} rate={rate ?? ticket.taxRate} refundable={String(Math.max(0, Number(sale.paid) - returned))} onClose={() => setRet(false)}
+        items={items.filter((i) => i.id).map((i) => ({ id: i.id as string, title: i.title, qty: i.qty, returned: i.returned ?? '0', line_total: i.line_total, sale_unit: i.sale_unit, opts: i.opts }))} /> : null}
       {pay ? <PaymentSheet saleId={sale.id} balance={sale.balance} onClose={() => setPay(false)} /> : null}
     </>
   )

@@ -86,6 +86,55 @@ ok('corte: esperado = fondo − retiros (500 − 100), faltante 10', r.data && N
 r = await as(cashier, async (tx) => { const [s] = await tx`select public.open_cash_session(${b.id}, 0, 'Caja 1') as id`; return tx`select public.close_cash_session(${s.id}, 0, '')` })
 ok('cajero NO cierra el corte', !!r.error, r.error)
 
+// Devoluciones: dañado (merma, no regresa) y cambio (regresa); efectivo devuelto baja el corte; no se devuelve de más
+r = await as(owner, async (tx) => {
+  await tx`select public.open_cash_session(${b.id}, 0, 'Caja 1')`
+  const [{ r: sale }] = await tx`select public.register_pos_sale(${b.id}, ${JSON.stringify([{ product_id: dona.id, qty: 4 }])}::text::jsonb, '[{"method":"cash","amount":116}]'::jsonb, 116) as r`
+  const [it] = await tx`select id from sale_items where sale_id = ${sale.sale_id}`
+  const [s0] = await tx`select stock from products where id = ${dona.id}`
+  const [{ r: r1 }] = await tx`select public.register_sale_return(${sale.sale_id}, ${JSON.stringify([{ sale_item_id: it.id, qty: 1 }])}::text::jsonb, 'damaged', '', false, null, 'cash') as r`
+  const [s1] = await tx`select stock from products where id = ${dona.id}`
+  const [{ r: r2 }] = await tx`select public.register_sale_return(${sale.sale_id}, ${JSON.stringify([{ sale_item_id: it.id, qty: 2 }])}::text::jsonb, 'wrong', '', true, 0, null) as r`
+  const [s2] = await tx`select stock from products where id = ${dona.id}`
+  let over = null, other = null, cancel = null
+  try { await tx.savepoint((sp) => sp`select public.register_sale_return(${sale.sale_id}, ${JSON.stringify([{ sale_item_id: it.id, qty: 2 }])}::text::jsonb, 'wrong', '', true, 0, null)`) } catch (e) { over = e.message }
+  try { await tx.savepoint((sp) => sp`select public.register_sale_return(${sale.sale_id}, ${JSON.stringify([{ sale_item_id: it.id, qty: 1 }])}::text::jsonb, 'other', '', false, 0, null)`) } catch (e) { other = e.message }
+  try { await tx.savepoint((sp) => sp`select public.cancel_sale(${sale.sale_id})`) } catch (e) { cancel = e.message }
+  const [ses] = await tx`select id from cash_sessions where business_id = ${b.id} and closed_at is null`
+  const [{ s: sum }] = await tx`select public.cash_session_summary(${ses.id}) as s`
+  return { r1, r2, s0: Number(s0.stock), s1: Number(s1.stock), s2: Number(s2.stock), over, other, cancel, expected: Number(sum.expected), refunds: Number(sum.refunds_cash) }
+})
+ok('devolución por daño: regresa $29 en efectivo y NO vuelve al inventario', r.data && Number(r.data.r1.refund) === 29 && r.data.s1 === r.data.s0, JSON.stringify(r.data ?? r.error))
+ok('devolución por cambio: sin dinero y SÍ vuelve al inventario (+2)', r.data && Number(r.data.r2.refund) === 0 && r.data.s2 === r.data.s0 + 2)
+ok('no deja devolver más de lo vendido', !!r.data?.over, r.data?.over)
+ok('"otro motivo" pide escribirlo', !!r.data?.other, r.data?.other)
+ok('venta con devoluciones ya no se cancela', !!r.data?.cancel, r.data?.cancel)
+ok('corte: efectivo esperado descuenta la devolución (116 − 29 = 87)', r.data?.expected === 87 && r.data?.refunds === 29, `${r.data?.expected}`)
+r = await as(cashier, async (tx) => {
+  const [s] = await tx`select id from sales where business_id = ${b.id} and status = 'paid' limit 1`
+  const [it] = await tx`select id from sale_items where sale_id = ${s.id} limit 1`
+  return tx`select public.register_sale_return(${s.id}, ${JSON.stringify([{ sale_item_id: it.id, qty: 1 }])}::text::jsonb, 'wrong', '', true, 0, null)`
+})
+ok('cajero NO hace devoluciones', !!r.error, r.error)
+
+// Cambio por otro producto: 1 dona ($29) por 3 donas ($87) → el cliente paga $58 de diferencia
+r = await as(owner, async (tx) => {
+  await tx`select public.open_cash_session(${b.id}, 0, 'Caja 1')`
+  const [{ r: sale }] = await tx`select public.register_pos_sale(${b.id}, ${JSON.stringify([{ product_id: dona.id, qty: 1 }])}::text::jsonb, '[{"method":"cash","amount":29}]'::jsonb, 29) as r`
+  const [it] = await tx`select id from sale_items where sale_id = ${sale.sale_id}`
+  const [s0] = await tx`select stock from products where id = ${dona.id}`
+  const ex = { items: [{ product_id: dona.id, qty: '3' }], total: '87', cash_received: null }
+  const [{ r: x }] = await tx`select public.register_sale_return(${sale.sale_id}, ${JSON.stringify([{ sale_item_id: it.id, qty: 1 }])}::text::jsonb, 'wrong', '', true, null, 'cash', null, ${JSON.stringify(ex)}::text::jsonb) as r`
+  const [s1] = await tx`select stock from products where id = ${dona.id}`
+  const pays = await tx`select method, amount from payments where sale_id = ${x.exchange_sale_id} order by amount`
+  const [ses] = await tx`select id from cash_sessions where business_id = ${b.id} and closed_at is null`
+  const [{ s: sum }] = await tx`select public.cash_session_summary(${ses.id}) as s`
+  return { x, s0: Number(s0.stock), s1: Number(s1.stock), pays: pays.map((p) => `${p.method}:${Number(p.amount)}`).join(','), expected: Number(sum.expected), ex: sum.exchanges_count }
+})
+ok('cambio: devuelve 1 y se lleva 3 (inventario −2)', r.data && r.data.s1 === r.data.s0 - 2, JSON.stringify(r.data ?? r.error))
+ok('cambio: venta nueva pagada con saldo a favor $29 + diferencia $58 en efectivo', r.data?.pays === 'exchange:29,cash:58' && Number(r.data?.x.charged) === 58, r.data?.pays)
+ok('cambio: caja recibe la diferencia (29 + 58 = 87)', r.data?.expected === 87 && r.data?.ex === 1, `${r.data?.expected}`)
+
 // Cotización → venta con abonos
 r = await as(admin, async (tx) => {
   const [{ id }] = await tx`select public.save_quote(${b.id}, null, ${JSON.stringify({ client_name: 'Prueba', prices_plus_tax: true, valid_days: 15, items: [{ title: 'Concepto libre', unit_price: 1000, qty: 1 }] })}::text::jsonb) as id`

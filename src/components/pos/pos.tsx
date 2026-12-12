@@ -7,7 +7,7 @@ import type { PubGroup, PubOption, PubProduct } from '@/components/catalog/catal
 import { Icon } from '@/components/icons'
 import { DateField, FieldsEditor, PhoneInput, longDate, longTime } from '@/components/inputs'
 import { Ticket, type TicketSale, type TicketSettings } from '@/components/ticket/ticket'
-import { AppBar, Field, NumPad, Ph, Seg, Sheet, useAction, useIsDesktop, useToast } from '@/components/ui'
+import { AppBar, Field, Fold, NumPad, Ph, Seg, Sheet, useAction, useIsDesktop, useToast } from '@/components/ui'
 import { exportJpg } from '@/lib/export-image'
 import { fmtDateTime, folio, qtyLabel, storageUrl, unitSuffix, waLink } from '@/lib/format'
 import { ORDER_TYPE_LABELS } from '@/lib/mode-defaults'
@@ -23,11 +23,17 @@ const KIND_TO = { sale: 'Venta', pre: 'Pedido', quote: 'Cotización' } as const
 interface TicketInfo { settings: TicketSettings; business: { name: string; logo: string | null }; qrUrl: string; qrLabel: string; taxRate: number }
 
 const optOut = (p: PubProduct, o: PubOption) => p.track_stock && o.track_stock && Number(o.stock) <= 0
+/** Grupos donde se elige uno solo (tamaño, talla, variante) */
+const isSingle = (g: PubGroup) => g.type === 'variant' || /tama|talla|opci/i.test(g.name)
+/** Opciones con las que entra un producto al tocarlo: la primera disponible de cada grupo de elegir uno, sin extras */
+const defaultOptions = (p: PubProduct) => p.groups.filter(isSingle).flatMap((g) => { const f = g.options.find((o) => !optOut(p, o)); return f ? [f] : [] })
 
-export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashier, device, searchPh, ticket, autoPrint, appointment, whatsapp, globalMode, fieldSuggestions, canQuote }: {
+export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashier, device, searchPh, ticket, autoPrint, appointment, whatsapp, globalMode, fieldSuggestions, canQuote, draftKey }: {
   products: PubProduct[]; cats: { id: string; name: string }[]; hasSession: boolean; rate: number; orderTypes: string[]; mode: string
   cashier: string; device: string; searchPh: string; ticket: TicketInfo; autoPrint: boolean
   appointment: { id: string; productId: string | null; customer: string } | null; whatsapp: string | null; globalMode: TaxMode; fieldSuggestions: string[]; canQuote: boolean
+  /** Dónde guardar la captura a medias de esta persona (carrito y datos del cobro) para no perderla al cambiar de perfil o cerrar la app. */
+  draftKey?: string | null
 }) {
   const router = useRouter()
   const toast = useToast()
@@ -69,7 +75,32 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
   const extraDisc = gross.total - doc.total
   const dirty = lines.length > 0 && !done && !quoteDone
   const [confirmLeave, setConfirmLeave] = useState<{ kind?: 'sale' | 'pre' | 'quote'; href?: string } | null>(null)
-  const clearAll = () => { setLines([]); setDisc({ type: 'pct', value: '' }); setPaying(false) }
+  const clearAll = () => { setLines([]); setDisc({ type: 'pct', value: '' }); setPaying(false); setForm({}) }
+
+  // Captura a medias por persona: se guarda en el dispositivo y se recupera al volver a entrar
+  const [form, setForm] = useState<DraftForm>({})
+  const [ready, setReady] = useState(false)
+  const keep = !!draftKey && !appointment
+  useEffect(() => {
+    if (keep) {
+      try {
+        const d = JSON.parse(localStorage.getItem(draftKey!) ?? 'null') as { lines?: Line[]; disc?: Disc; kind?: string; form?: DraftForm } | null
+        if (d?.lines?.length) {
+          setLines(d.lines); if (d.disc) setDisc(d.disc); setForm(d.form ?? {})
+          if (d.kind === 'pre' && canPreorder) setPreorder(true); else if (d.kind === 'quote' && showQuote) setQuote(true)
+        }
+      } catch { /* borrador dañado: se ignora */ }
+    }
+    setReady(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  useEffect(() => {
+    if (!keep || !ready) return
+    try {
+      if (lines.length === 0 || done || quoteDone) localStorage.removeItem(draftKey!)
+      else localStorage.setItem(draftKey!, JSON.stringify({ lines, disc, kind: current, form }))
+    } catch { /* sin espacio: no bloquea la venta */ }
+  }, [keep, ready, draftKey, lines, disc, current, form, done, quoteDone])
 
   // Si hay una captura a medias, avisa antes de salir del punto de venta
   useEffect(() => {
@@ -101,11 +132,33 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
     if (p.sale_unit !== 'pieza' && qty === 1 && !qtyFor) return setQtyFor({ p, option_ids: chosen.map((o) => o.id), opts: chosen.map((o) => o.label), unit })
     push({ key: `${p.id}|${chosen.map((o) => o.id).join(',')}`, product_id: p.id, option_ids: chosen.map((o) => o.id), title: p.name, unit, qty, saleUnit: p.sale_unit, mode: p.tax_mode, opts: chosen.map((o) => o.label), notes: '' })
   }
+  // Un toque agrega el producto. Si tiene opciones, entra con la primera de cada grupo de tamaño/variante
+  // (sin extras); se cambian desde la cuenta. Los productos por kilo/metro entran con 1 y se ajusta la cantidad ahí.
   const tap = (p: PubProduct) => {
     if (p.sold_out) return toast(`${p.name} está agotado`, true)
-    if (p.groups.length) return setOptFor(p)
-    addProduct(p)
+    const chosen = defaultOptions(p)
+    if (p.groups.length && p.groups.some((g) => isSingle(g)) && chosen.length === 0) return setOptFor(p) // todas las opciones agotadas
+    const unit = toCents(p.sale_price ?? p.price) + chosen.reduce((a, o) => a + toCents(o.price_delta), 0)
+    push({ key: `${p.id}|${chosen.map((o) => o.id).join(',')}`, product_id: p.id, option_ids: chosen.map((o) => o.id), title: p.name, unit, qty: 1, saleUnit: p.sale_unit, mode: p.tax_mode, opts: chosen.map((o) => o.label), notes: '' })
   }
+  // Cambiar tamaño o extras de una partida ya agregada
+  const [optEdit, setOptEdit] = useState<{ p: PubProduct; key: string } | null>(null)
+  const optionable = useMemo(() => new Set(products.filter((p) => p.groups.length).map((p) => p.id)), [products])
+  const editOptions = (key: string) => {
+    const l = lines.find((x) => x.key === key)
+    const p = l?.product_id ? products.find((x) => x.id === l.product_id) : null
+    if (p) setOptEdit({ p, key })
+  }
+  const replaceOptions = (key: string, p: PubProduct, chosen: PubOption[]) => setLines((c) => {
+    const old = c.find((x) => x.key === key)
+    if (!old) return c
+    const unit = toCents(p.sale_price ?? p.price) + chosen.reduce((a, o) => a + toCents(o.price_delta), 0)
+    const nk = `${p.id}|${chosen.map((o) => o.id).join(',')}`
+    const rest = c.filter((x) => x.key !== key)
+    const same = rest.find((x) => x.key === nk)
+    if (same) return rest.map((x) => (x.key === nk ? { ...x, qty: +(x.qty + old.qty).toFixed(3) } : x))
+    return c.map((x) => (x.key === key ? { ...x, key: nk, option_ids: chosen.map((o) => o.id), opts: chosen.map((o) => o.label), unit, list: undefined } : x))
+  })
 
   // Cita confirmada → abre el POS con el servicio cargado
   useEffect(() => {
@@ -115,15 +168,9 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Regresa sola a una venta nueva en 3 s
-  useEffect(() => {
-    if (!done || done.sale.preorder || hold) return
-    const t = setTimeout(() => newSale(), 3000)
-    return () => clearTimeout(t)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [done, hold])
-  const newSale = () => { setHold(false); setDone(null); setQuoteDone(null); setLines([]); setDisc({ type: 'pct', value: '' }); setPaying(false); setPreorder(false); setQuote(false); if (appointment) router.replace('/app/pos'); router.refresh() }
+  const newSale = () => { setHold(false); setDone(null); setQuoteDone(null); setLines([]); setForm({}); setDisc({ type: 'pct', value: '' }); setPaying(false); setPreorder(false); setQuote(false); if (appointment) router.replace('/app/pos'); router.refresh() }
 
+  const [kindMenu, setKindMenu] = useState(false)
   const modeTabs = (cls: string) => (
           <div className={`pos-mode ${cls}`} role="tablist" aria-label="Tipo de registro">
             <button role="tab" aria-selected={!preorder && !quote} className={!preorder && !quote ? 'on' : ''} onClick={() => setKind('sale')}><Icon name="pos" size={16} /> <span className="pm-l">Nueva venta</span><span className="pm-v">Venta</span></button>
@@ -148,27 +195,41 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
 
   return (
     <>
-      <AppBar right={<CashierBadge device={device} cashier={cashier} />}>
+      <AppBar right={<>
         {canPreorder || showQuote ? (
-          <>
-            {modeTabs('in-bar')}
-            <div className="ttl pos-ttl">Punto de venta</div>
-          </>
-        ) : <div className="ttl">{appointment ? `Cobrar cita · ${appointment.customer}` : 'Nueva venta'}</div>}
+          <button type="button" className="pos-kind" onClick={() => setKindMenu(true)} aria-label="Cambiar tipo de registro">
+            <Icon name={preorder ? 'calendar' : quote ? 'doc' : 'pos'} size={16} /> {preorder ? 'Pedido' : quote ? 'Cotizar' : 'Venta'} <Icon name="chevD" size={14} />
+          </button>
+        ) : null}
+        <CashierBadge device={device} cashier={cashier} />
+      </>}>
+        <div className="ttl pos-ttl">{appointment ? <>Cobrar <span>cita</span></> : preorder ? <>Nuevo <span>pedido</span></> : quote ? <>Nueva <span>cotización</span></> : <>Punto de <span>venta</span></>}</div>
+        <label className="search pos-q"><Icon name="search" size={18} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={searchPh} aria-label={searchPh} />
+        </label>
       </AppBar>
       {canPreorder || showQuote ? <div className="pos-mode-row">{modeTabs('full')}</div> : null}
-      <div className="pos-top">
-        <label className="search"><Icon name="search" size={18} />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={searchPh} style={{ border: 0, outline: 0, flex: 1, minWidth: 0, font: 'inherit', background: 'transparent' }} />
-        </label>
-        {desktop ? null : (
-          <button type="button" className={`pos-cart ${count ? 'has' : ''}`} aria-label={count ? `Ver carrito: ${count} productos, ${centsMoney(doc.total)}` : 'Carrito vacío'}
-            onClick={() => (lines.length ? setPaying(true) : toast('Toca un producto para agregarlo'))}>
-            <span className="pos-cart-ic"><Icon name="cart" size={20} />{count ? <i key={count}>{count > 99 ? '99+' : count}</i> : null}</span>
-            {count ? <b>{centsMoney(doc.total, true)}</b> : null}
-          </button>
-        )}
-      </div>
+      {kindMenu ? (
+        <Sheet title="¿Qué vas a registrar?" onClose={() => setKindMenu(false)}>
+          <div className="kind-list">
+            {([['sale', 'pos', 'Venta', 'Cobrar ahora'], ...(canPreorder ? [['pre', 'calendar', 'Pedido', 'Se entrega después, con anticipo']] : []), ...(showQuote ? [['quote', 'doc', 'Cotización', 'Precio para enviar al cliente']] : [])] as [ 'sale' | 'pre' | 'quote', string, string, string][]).map(([k, ic, t, sub]) => {
+              const on = k === 'sale' ? !preorder && !quote : k === 'pre' ? preorder : quote
+              return (
+                <button type="button" key={k} className={`kind-i ${on ? 'on' : ''}`} onClick={() => { setKindMenu(false); setKind(k) }}>
+                  <span className="rt-ic"><Icon name={ic} size={18} /></span><span className="rt-t"><b>{t}</b><small>{sub}</small></span>{on ? <Icon name="check" size={18} /> : null}
+                </button>
+              )
+            })}
+          </div>
+        </Sheet>
+      ) : null}
+      {!desktop && count && !paying && !done && !quoteDone ? (
+        <button type="button" className="pos-charge" aria-label={`Ver carrito: ${count} productos, ${centsMoney(doc.total)}`} onClick={() => setPaying(true)}>
+          <i key={count}>{count > 99 ? '99+' : count}</i>
+          <span>{preorder ? 'Continuar pedido' : quote ? 'Continuar cotización' : 'Cobrar'}</span>
+          <b>{centsMoney(doc.total)}</b>
+        </button>
+      ) : null}
       <div className="scroll">
         <div className="chips">
           <button className={`chip ${cat === 'all' ? 'on' : ''}`} onClick={() => setCat('all')}>Todos</button>
@@ -183,7 +244,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
                 {p.show_in_catalog === false ? <span className="hid" title="Solo en sistema"><Icon name="eyeOff" size={12} /></span> : null}
                 <Ph src={storageUrl(p.images[0])} name={p.name} />
                 <b>{p.name}</b>
-                <span className="pp">{p.sold_out ? 'Agotado' : `${centsMoney(toCents(p.sale_price ?? p.price), true)}${unitSuffix(p.sale_unit)}`}</span>
+                <span className="pp">{p.sold_out ? 'Agotado' : `${centsMoney(toCents(p.sale_price ?? p.price) + defaultOptions(p).reduce((a, o) => a + toCents(o.price_delta), 0), true)}${unitSuffix(p.sale_unit)}`}</span>
               </button>
             )
           })}
@@ -205,6 +266,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
       ) : null}
       {quote && ((desktop && lines.length > 0) || (!desktop && paying)) && !quoteDone ? (
         <QuoteSheet inline={desktop} lines={lines} setLines={setLines} doc={doc} rate={rate} onClose={() => setPaying(false)} busy={busy}
+          initial={form.quote} onForm={(quote) => setForm((f) => ({ ...f, quote }))}
           onSave={async (c) => {
             const id = await run(saveQuoteAction({
               client_name: c.name, client_phone: c.phone, client_email: c.email, status: 'pending', valid_days: c.days, prices_plus_tax: false, custom_fields: [], notes: c.notes,
@@ -224,8 +286,9 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
         </div>
       ) : null}
       {!quote && ((desktop && lines.length > 0) || (!desktop && paying)) && !done ? (
-        <PaySheet key={preorder ? 'pre' : 'sale'} inline={desktop} preorder={preorder} lines={lines} setLines={setLines} doc={doc} rate={rate} disc={disc} setDisc={setDisc} gross={gross.total} extraDisc={extraDisc} orderTypes={orderTypes} mode={mode} busy={busy}
+        <PaySheet key={preorder ? 'pre' : 'sale'} optionable={optionable} onOptions={editOptions} inline={desktop} preorder={preorder} lines={lines} setLines={setLines} doc={doc} rate={rate} disc={disc} setDisc={setDisc} gross={gross.total} extraDisc={extraDisc} orderTypes={orderTypes} mode={mode} busy={busy}
           defaultName={appointment?.customer ?? ''} fieldSuggestions={fieldSuggestions} onClose={() => setPaying(false)}
+          initial={form.pay} onForm={(pay) => setForm((f) => ({ ...f, pay }))}
           onPay={async (p) => {
             const payments = p.payments.map((x) => ({ method: x.method, amount: fromCents(x.amount) }))
             const cashPaid = p.payments.find((x) => x.method === 'cash')?.amount ?? 0
@@ -255,6 +318,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
 
       {done ? (
         <div className="done">
+          <button type="button" className="ibtn done-x" aria-label="Cerrar" title="Cerrar" onClick={() => { const pre = !!done.sale.preorder; newSale(); if (pre) setPreorder(true) }}><Icon name="x" size={20} /></button>
           <div className="ok"><Icon name="check" size={46} stroke={3} /></div>
           <div className="dt">{done.sale.preorder ? 'Pedido registrado' : 'Venta registrada'}</div>
           <div className="mut">Folio {folio('V', done.r.folio)}</div>
@@ -266,7 +330,6 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
             </div>
           ) : null}
           {Number(done.r.change) > 0 ? <div style={{ fontWeight: 800 }}>Cambio: {centsMoney(toCents(done.r.change))}</div> : null}
-          {done.sale.preorder || hold ? null : <div className="prt"><Icon name="refresh" size={13} /> Nueva venta en 3 s…</div>}
           <div className="rowbtn" style={{ width: '100%', marginTop: 26 }}>
             <button className="btn ghost sm" onClick={() => { setHold(true); window.print() }}><Icon name="printer" size={16} /> Reimprimir</button>
             <button className="btn ghost sm" onClick={() => { setHold(true); if (tkRef.current) exportJpg(tkRef.current, `ticket-${folio('V', done.r.folio)}.jpg`, true).catch(() => toast('No se pudo generar la imagen', true)) }}><Icon name="download" size={16} /> Ticket JPG</button>
@@ -293,21 +356,23 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
           onOk={() => { const c = confirmLeave; setConfirmLeave(null); clearAll(); if (c.kind) applyKind(c.kind); else if (c.href) router.push(c.href) }} />
       ) : null}
       {whatsapp ? null : null}
+      {optEdit ? <OptionSheet front p={optEdit.p} initial={lines.find((l) => l.key === optEdit.key)?.option_ids} ok="Cambiar" onClose={() => setOptEdit(null)} onPick={(chosen) => { replaceOptions(optEdit.key, optEdit.p, chosen); setOptEdit(null) }} /> : null}
     </>
   )
 }
 
-function OptionSheet({ p, onClose, onPick }: { p: PubProduct; onClose: () => void; onPick: (chosen: PubOption[]) => void }) {
-  const single = (g: PubGroup) => g.type === 'variant' || /tama|talla|opci/i.test(g.name)
+export function OptionSheet({ p, onClose, onPick, initial, ok = 'Agregar', front }: { p: PubProduct; onClose: () => void; onPick: (chosen: PubOption[]) => void; initial?: string[]; ok?: string; front?: boolean }) {
+  const single = isSingle
   const [sel, setSel] = useState<Record<string, string[]>>(() => {
     const s: Record<string, string[]> = {}
-    for (const g of p.groups) if (single(g)) { const f = g.options.find((o) => !optOut(p, o)); if (f) s[g.id] = [f.id] }
+    if (initial) { for (const g of p.groups) s[g.id] = g.options.filter((o) => initial.includes(o.id)).map((o) => o.id); return s }
+    for (const o of defaultOptions(p)) { const g = p.groups.find((x) => x.options.includes(o)); if (g) s[g.id] = [o.id] }
     return s
   })
   const chosen = p.groups.flatMap((g) => g.options.filter((o) => sel[g.id]?.includes(o.id)))
   const unit = toCents(p.sale_price ?? p.price) + chosen.reduce((a, o) => a + toCents(o.price_delta), 0)
   return (
-    <Sheet title={p.name} onClose={onClose} top={220}>
+    <Sheet title={p.name} onClose={onClose} top={220} className={front ? 'front' : undefined}>
       {p.groups.map((g) => (
         <div key={g.id}>
           <div className="opt" style={{ marginTop: 8 }}>{g.name}</div>
@@ -324,7 +389,7 @@ function OptionSheet({ p, onClose, onPick }: { p: PubProduct; onClose: () => voi
           </div>
         </div>
       ))}
-      <button className="btn" style={{ marginTop: 18 }} onClick={() => onPick(chosen)}>Agregar · {centsMoney(unit, true)}</button>
+      <button className="btn" style={{ marginTop: 18 }} onClick={() => onPick(chosen)}>{ok} · {centsMoney(unit, true)}</button>
     </Sheet>
   )
 }
@@ -367,25 +432,34 @@ export interface PayResult {
   phone: string; deliveryAt: string; notes: string; fields: { label: string; value: string }[]
 }
 
+interface PayForm { method?: Method; recv?: string; mix?: { cash: string; card: string; transfer: string }; orderType?: string; table?: string; name?: string; phone?: string; deliveryAt?: string; notes?: string; fields?: { label: string; value: string }[]; advance?: string }
+interface QuoteForm { name: string; phone: string; email: string; days: number; notes: string }
+interface DraftForm { pay?: PayForm; quote?: Partial<QuoteForm> }
+
 function money2(v: string) { return /^\d*\.?\d{0,2}$/.test(v) }
 
-function PaySheet({ inline, preorder, lines, setLines, doc, rate, disc, setDisc, gross, extraDisc, orderTypes, mode, busy, defaultName, fieldSuggestions, onClose, onPay }: {
+function PaySheet({ inline, preorder, lines, setLines, doc, rate, disc, setDisc, gross, extraDisc, orderTypes, mode, busy, defaultName, fieldSuggestions, onClose, onPay, initial = {}, onForm, optionable, onOptions }: {
+  optionable?: Set<string>; onOptions?: (key: string) => void
   inline?: boolean; preorder: boolean; lines: Line[]; setLines: (f: (c: Line[]) => Line[]) => void; doc: { subtotal: number; iva: number; total: number }; rate: number
   disc: Disc; setDisc: (d: Disc) => void; gross: number; extraDisc: number
   orderTypes: string[]; mode: string; busy: boolean; defaultName: string; fieldSuggestions: string[]
   onClose: () => void; onPay: (p: PayResult) => void
+  initial?: PayForm; onForm?: (f: PayForm) => void
 }) {
-  const [method, setMethod] = useState<Method>('cash')
-  const [recv, setRecv] = useState('')
-  const [mix, setMix] = useState({ cash: '', card: '', transfer: '' })
-  const [orderType, setOrderType] = useState(orderTypes[0])
-  const [table, setTable] = useState('')
-  const [name, setName] = useState(defaultName)
-  const [phone, setPhone] = useState('')
-  const [deliveryAt, setDeliveryAt] = useState('')
-  const [notes, setNotes] = useState('')
-  const [fields, setFields] = useState<{ label: string; value: string }[]>([])
-  const [advance, setAdvance] = useState('')
+  const [method, setMethod] = useState<Method>(initial.method ?? 'cash')
+  const [recv, setRecv] = useState(initial.recv ?? '')
+  const [mix, setMix] = useState(initial.mix ?? { cash: '', card: '', transfer: '' })
+  const [orderType, setOrderType] = useState(initial.orderType && orderTypes.includes(initial.orderType) ? initial.orderType : orderTypes[0])
+  const [table, setTable] = useState(initial.table ?? '')
+  const [name, setName] = useState(initial.name || defaultName)
+  const [phone, setPhone] = useState(initial.phone ?? '')
+  const [deliveryAt, setDeliveryAt] = useState(initial.deliveryAt ?? '')
+  const [notes, setNotes] = useState(initial.notes ?? '')
+  const [fields, setFields] = useState<{ label: string; value: string }[]>(initial.fields ?? [])
+  const [advance, setAdvance] = useState(initial.advance ?? '')
+  useEffect(() => { onForm?.({ method, recv, mix, orderType, table, name, phone, deliveryAt, notes, fields, advance })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [method, recv, mix, orderType, table, name, phone, deliveryAt, notes, fields, advance])
   const [editing, setEditing] = useState<string | null>(null)
   const [priceDraft, setPriceDraft] = useState('')
   const [pstep, setPstep] = useState(0)
@@ -435,14 +509,19 @@ function PaySheet({ inline, preorder, lines, setLines, doc, rate, disc, setDisc,
         <div className="citem" key={l.key} style={{ flexWrap: 'wrap' }}>
           <div style={{ minWidth: 0, flex: 1 }}>
             <b>{l.title}</b>
-            <small>{[...l.opts, `${centsMoney(l.unit, true)}${unitSuffix(l.saleUnit)}`].join(' · ')}</small>
+            {l.product_id && optionable?.has(l.product_id) && onOptions ? (
+              <button type="button" className="opt-chg" onClick={() => onOptions(l.key)} aria-label={`Cambiar opciones de ${l.title}`}>
+                {l.opts.length ? l.opts.join(', ') : 'Elegir opciones'} <Icon name="chevD" size={13} />
+              </button>
+            ) : null}
+            <small>{[...(l.product_id && optionable?.has(l.product_id) ? [] : l.opts), `${centsMoney(l.unit, true)}${unitSuffix(l.saleUnit)}`].join(' · ')}</small>
             <span className="price" style={{ fontSize: 13.5 }}>{centsMoney(calcLine(l.unit, l.qty, l.mode, rate).total)}</span>
             {l.list !== undefined ? <span className="special">Precio especial · antes {centsMoney(l.list, true)}</span> : null}
           </div>
           <button className="ibtn sm" title="Cambiar precio" aria-label={`Cambiar precio de ${l.title}`} onClick={() => { setEditing(l.key); setPriceDraft(fromCents(l.unit)) }}><Icon name="edit" size={14} /></button>
           <div className="stp">
             <button onClick={() => step(l.key, l.saleUnit === 'pieza' ? -1 : -l.qty)} aria-label="Quitar"><Icon name={l.saleUnit === 'pieza' && l.qty > 1 ? 'minus' : 'trash'} size={13} /></button>
-            <span>{qtyLabel(l.qty, l.saleUnit)}</span>
+            <QtyEdit qty={l.qty} unit={l.saleUnit} label={l.title} onSet={(q) => setLines((c) => c.map((x) => (x.key === l.key ? { ...x, qty: q } : x)))} />
             {l.saleUnit === 'pieza' ? <button onClick={() => step(l.key, 1)} aria-label="Más"><Icon name="plus" size={13} /></button> : null}
           </div>
           {editing === l.key ? (
@@ -453,7 +532,8 @@ function PaySheet({ inline, preorder, lines, setLines, doc, rate, disc, setDisc,
             </div>
           ) : null}
           {mode === 'food' && l.product_id ? (l.notes || noteOpen[l.key]
-            ? <input className="inp" autoFocus={!l.notes} style={{ height: 36, fontSize: 12.5, flexBasis: '100%' }} placeholder="Nota (sin cebolla, extra caliente…)" value={l.notes} maxLength={120} onChange={(e) => note(l.key, e.target.value)} />
+            ? <input className="inp" autoFocus={!l.notes} style={{ height: 36, fontSize: 12.5, flexBasis: '100%' }} placeholder="Nota (sin cebolla, extra caliente…)" value={l.notes} maxLength={120} onChange={(e) => note(l.key, e.target.value)}
+                onBlur={() => { if (!l.notes.trim()) { note(l.key, ''); setNoteOpen((o) => ({ ...o, [l.key]: false })) } }} />
             : <button type="button" className="note-add" onClick={() => setNoteOpen((o) => ({ ...o, [l.key]: true }))}><Icon name="edit" size={13} /> Nota</button>) : null}
         </div>
       ))}
@@ -613,17 +693,21 @@ function PaySheet({ inline, preorder, lines, setLines, doc, rate, disc, setDisc,
       {!stepOk[pstep] && pstep < PRE_STEPS.length - 1 ? <div className="wfoot-why">{STEP_NEED[pstep]}</div> : null}
     </>
   )
+  const extrasSummary = [extraDisc > 0 ? `Descuento −${centsMoney(extraDisc)}` : '', table ? `Mesa ${table}` : '', name, orderTypes.length > 1 && orderType !== orderTypes[0] ? ORDER_TYPE_LABELS[orderType] : ''].filter(Boolean).join(' · ')
   const saleMain = (
     <>
       {linesJsx}
-      <DiscountBox disc={disc} setDisc={setDisc} gross={gross} applied={extraDisc} />
       {payJsx}
-      <div className="g2" style={{ marginTop: 12 }}>
-        {typeJsx}
-        {mode === 'food' ? <Field label="Mesa (opcional)"><input className="inp" value={table} onChange={(e) => setTable(e.target.value)} placeholder="Mesa 4" maxLength={40} /></Field> : null}
+      <div style={{ height: 14 }} />
+      <Fold title="Más opciones" summary={extrasSummary || `Descuento${mode === 'food' ? ', mesa' : ''}, cliente y desglose`}>
+        <DiscountBox disc={disc} setDisc={setDisc} gross={gross} applied={extraDisc} />
+        <div className="g2" style={{ marginTop: 12 }}>
+          {typeJsx}
+          {mode === 'food' ? <Field label="Mesa (opcional)"><input className="inp" value={table} onChange={(e) => setTable(e.target.value)} placeholder="Mesa 4" maxLength={40} /></Field> : null}
+        </div>
         <Field label="Cliente (opcional)"><input className="inp" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} /></Field>
-      </div>
-      {totalsJsx}
+        {totalsJsx}
+      </Fold>
     </>
   )
   const saleFoot = (
@@ -635,7 +719,7 @@ function PaySheet({ inline, preorder, lines, setLines, doc, rate, disc, setDisc,
       </div>
       <div className="wnav">
         <button type="button" className="btn" disabled={busy || !ok} onClick={submit}>
-          <Icon name="check" /> {busy ? 'Registrando…' : `Registrar venta · ${centsMoney(doc.total)}`}
+          <Icon name="check" /> {busy ? 'Cobrando…' : `Cobrar ${centsMoney(doc.total)}`}
         </button>
       </div>
     </>
@@ -702,7 +786,7 @@ function PaySheet({ inline, preorder, lines, setLines, doc, rate, disc, setDisc,
       {!saleOk[sstep] && sstep < SALE_STEPS.length - 1 ? <div className="wfoot-why">{SALE_NEED[sstep]}</div> : null}
     </>
   )
-  const stepped = !inline && !preorder
+  const stepped = false // la venta se cobra en una sola pantalla; el pedido sigue paso a paso
   return (
     <PosPanel inline={inline} title={preorder ? 'Nuevo pedido' : 'Cobrar'} onClose={onClose}
       head={preorder ? preHead : stepped ? saleHead : undefined} foot={preorder ? preFoot : stepped ? saleStepsFoot : saleFoot}>
@@ -729,15 +813,19 @@ function SumRow({ label, onEdit, children }: { label: string; onEdit: () => void
   )
 }
 
-function QuoteSheet({ inline, lines, setLines, doc, rate, busy, onClose, onSave }: {
+function QuoteSheet({ inline, lines, setLines, doc, rate, busy, onClose, onSave, initial = {}, onForm }: {
   inline?: boolean; lines: Line[]; setLines: (f: (c: Line[]) => Line[]) => void; doc: { subtotal: number; iva: number; total: number }; rate: number; busy: boolean
-  onClose: () => void; onSave: (c: { name: string; phone: string; email: string; days: number; notes: string }) => void
+  onClose: () => void; onSave: (c: QuoteForm) => void
+  initial?: Partial<QuoteForm>; onForm?: (f: QuoteForm) => void
 }) {
-  const [name, setName] = useState('')
-  const [phone, setPhone] = useState('')
-  const [email, setEmail] = useState('')
-  const [days, setDays] = useState(15)
-  const [notes, setNotes] = useState('')
+  const [name, setName] = useState(initial.name ?? '')
+  const [phone, setPhone] = useState(initial.phone ?? '')
+  const [email, setEmail] = useState(initial.email ?? '')
+  const [days, setDays] = useState(initial.days ?? 15)
+  const [notes, setNotes] = useState(initial.notes ?? '')
+  useEffect(() => { onForm?.({ name, phone, email, days, notes })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [name, phone, email, days, notes])
   useEffect(() => { if (lines.length === 0 && !inline) onClose() }, [lines.length, onClose, inline])
   const step = (key: string, d: number) => setLines((c) => c.flatMap((l) => { if (l.key !== key) return [l]; const q = +(l.qty + d).toFixed(3); return q > 0 ? [{ ...l, qty: q }] : [] }))
   const ok = lines.length > 0 && (phone === '' || phone.length === 10) && (email === '' || /^\S+@\S+\.\S+$/.test(email))
@@ -752,7 +840,7 @@ function QuoteSheet({ inline, lines, setLines, doc, rate, busy, onClose, onSave 
           </div>
           <div className="stp">
             <button onClick={() => step(l.key, l.saleUnit === 'pieza' ? -1 : -l.qty)} aria-label="Quitar"><Icon name={l.saleUnit === 'pieza' && l.qty > 1 ? 'minus' : 'trash'} size={13} /></button>
-            <span>{qtyLabel(l.qty, l.saleUnit)}</span>
+            <QtyEdit qty={l.qty} unit={l.saleUnit} label={l.title} onSet={(q) => setLines((c) => c.map((x) => (x.key === l.key ? { ...x, qty: q } : x)))} />
             {l.saleUnit === 'pieza' ? <button onClick={() => step(l.key, 1)} aria-label="Más"><Icon name="plus" size={13} /></button> : null}
           </div>
         </div>
@@ -812,6 +900,29 @@ function DiscountBox({ disc, setDisc, gross, applied }: { disc: Disc; setDisc: (
       {over ? <div className="hint" style={{ color: '#C53030' }}>{disc.type === 'pct' ? 'Máximo 100%.' : 'No puede ser mayor al total.'} Se aplica hasta el total.</div>
         : applied > 0 ? <div className="disc-ok">Descuento aplicado: −{centsMoney(applied)}</div> : null}
     </div>
+  )
+}
+
+/** Cantidad que se puede escribir: piezas enteras; kilos, litros o metros con hasta 3 decimales. */
+function QtyEdit({ qty, unit, label, onSet }: { qty: number; unit: string; label: string; onSet: (q: number) => void }) {
+  const [v, setV] = useState<string | null>(null)
+  const pieza = unit === 'pieza'
+  const shown = String(+qty.toFixed(3))
+  const commit = () => {
+    if (v === null) return
+    const n = Number(v.replace(',', '.'))
+    if (n > 0) onSet(pieza ? Math.max(1, Math.round(n)) : +n.toFixed(3))
+    setV(null)
+  }
+  return (
+    <label className="stp-q">
+      <input inputMode={pieza ? 'numeric' : 'decimal'} aria-label={`Cantidad de ${label}`} value={v ?? shown}
+        style={{ width: `${Math.max(2, (v ?? shown).length) + 1}ch` }}
+        onFocus={(e) => { setV(shown); e.currentTarget.select() }}
+        onChange={(e) => (pieza ? /^\d{0,4}$/ : /^\d{0,4}([.,]\d{0,3})?$/).test(e.target.value) && setV(e.target.value)}
+        onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
+      {pieza ? null : <small>{unit === 'l' ? 'L' : unit}</small>}
+    </label>
   )
 }
 

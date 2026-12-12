@@ -64,7 +64,7 @@ export const useNotif = () => useContext(NotifCtx)
 /* ---------- Drawer (barra lateral) ---------- */
 const DrawerCtx = createContext<() => void>(() => {})
 export const useDrawer = () => useContext(DrawerCtx)
-export function DrawerProvider({ children, drawer }: { children: ReactNode; drawer: (close: () => void) => ReactNode }) {
+export function DrawerProvider({ children, drawer }: { children: ReactNode; drawer: (close: () => void, open: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false)
   const close = useCallback(() => setOpen(false), [])
   return (
@@ -72,7 +72,7 @@ export function DrawerProvider({ children, drawer }: { children: ReactNode; draw
       <div className={open ? 'open-d' : ''} style={{ display: 'contents' }}>
         {children}
         <div className="scrim" onClick={close} />
-        <aside className="drawer">{drawer(close)}</aside>
+        <aside className="drawer">{drawer(close, () => setOpen(true))}</aside>
       </div>
     </DrawerCtx.Provider>
   )
@@ -104,6 +104,20 @@ export function Sw({ on, onChange, label }: { on: boolean; onChange: (v: boolean
   return <button type="button" role="switch" aria-checked={on} aria-label={label} className={`sw ${on ? 'on' : ''}`} onClick={() => onChange(!on)} />
 }
 
+/** Sección plegable: muestra un resumen cuando está cerrada, para no saturar los formularios. */
+export function Fold({ title, summary, children, defaultOpen }: { title: string; summary?: string; children: ReactNode; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(!!defaultOpen)
+  return (
+    <div className={`fold ${open ? 'is-open' : ''}`}>
+      <button type="button" className="fold-h" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span><b>{title}</b>{summary && !open ? <small>{summary}</small> : null}</span>
+        <Icon name="chevR" size={18} />
+      </button>
+      {open ? <div className="fold-b">{children}</div> : null}
+    </div>
+  )
+}
+
 export function SwRow({ title, hint, on, onChange }: { title: string; hint?: string; on: boolean; onChange: (v: boolean) => void }) {
   return (
     <div className="swrow" style={{ padding: '6px 0' }}>
@@ -121,7 +135,7 @@ export function Seg<T extends string>({ value, options, onChange, mini }: { valu
   )
 }
 
-export function Sheet({ title, onClose, children, top, compact, head, footer, tall }: { title?: ReactNode; onClose: () => void; children: ReactNode; top?: number; compact?: boolean; head?: ReactNode; footer?: ReactNode; tall?: boolean }) {
+export function Sheet({ title, onClose, children, top, compact, head, footer, tall, className }: { title?: ReactNode; onClose: () => void; children: ReactNode; top?: number; compact?: boolean; head?: ReactNode; footer?: ReactNode; tall?: boolean; className?: string }) {
   useEffect(() => {
     const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', h)
@@ -129,8 +143,8 @@ export function Sheet({ title, onClose, children, top, compact, head, footer, ta
   }, [onClose])
   return (
     <>
-      <div className="dim" onClick={onClose} />
-      <div className={`sheet ${compact ? 'compact' : ''} ${tall ? 'tall' : ''}`} style={compact ? { top: 'auto' } : top !== undefined ? { top } : undefined} role="dialog" aria-modal>
+      <div className={`dim ${className ?? ''}`} onClick={onClose} />
+      <div className={`sheet ${compact ? 'compact' : ''} ${tall ? 'tall' : ''} ${className ?? ''}`} style={compact ? { top: 'auto' } : top !== undefined ? { top } : undefined} role="dialog" aria-modal>
         <div className="grab" />
         {title ? (
           <div style={{ display: 'flex', alignItems: 'center', padding: '4px 18px 8px' }}>

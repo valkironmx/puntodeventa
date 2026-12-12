@@ -1,4 +1,5 @@
 import 'server-only'
+import { actorStore } from './actor'
 import { cache } from 'react'
 import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
@@ -13,7 +14,7 @@ const hash = (t: string) => createHash('sha256').update(t).digest('hex')
 
 export interface Session { id: string; loginUserId: string; uid: string; businessId: string | null; isCashDevice: boolean; deviceLabel: string }
 
-export const getSession = cache(async (): Promise<Session | null> => {
+const readSession = cache(async (): Promise<Session | null> => {
   // Panel web: cookie. App del teléfono: encabezado Authorization (sincronización y subida de fotos)
   let token = (await cookies()).get(COOKIE)?.value
   if (!token) {
@@ -26,6 +27,12 @@ export const getSession = cache(async (): Promise<Session | null> => {
   if (!s) return null
   return { id: s.id, loginUserId: s.user_id, uid: s.acting_user_id ?? s.user_id, businessId: s.business_id, isCashDevice: s.is_cash_device, deviceLabel: s.device_label }
 })
+
+export async function getSession(): Promise<Session | null> {
+  const s = await readSession()
+  const actor = actorStore.getStore()
+  return s && actor ? { ...s, uid: actor } : s
+}
 
 export async function createSession(userId: string) {
   const token = randomBytes(32).toString('hex')

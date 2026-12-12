@@ -30,10 +30,9 @@ export function Staff({ staff, canEdit, cashDevice }: { staff: S[]; canEdit: boo
           <div className="emp" key={m.id} style={m.active ? undefined : { opacity: 0.5 }}>
             <div className="av">{initials(m.name)}</div>
             <div style={{ minWidth: 0, flex: 1 }}>
-              <b>{m.name}</b><small>{m.email}{m.active ? '' : ' · desactivado'}{m.hasPin ? ' · con PIN' : ''}</small>
+              <div className="nm"><b>{m.name}</b><span className={`st ${ROLE_CLASS[m.role]}`}>{ROLE_LABEL[m.role]}</span></div><small>{m.email}{m.active ? '' : ' · desactivado'}{m.hasPin ? ' · con PIN' : ''}</small>
               {m.invite ? <button onClick={() => copy(m.invite!)} style={{ border: 0, background: 'none', padding: 0, cursor: 'pointer' }} className="lk">Invitación pendiente · copiar enlace</button> : null}
             </div>
-            <span className={`st ${ROLE_CLASS[m.role]}`}>{ROLE_LABEL[m.role]}</span>
             {canEdit ? <button className="ibtn sm" onClick={() => { setEdit(m); setPin('') }} aria-label={`Editar ${m.name}`}><Icon name="edit" size={15} /></button> : null}
           </div>
         ))}

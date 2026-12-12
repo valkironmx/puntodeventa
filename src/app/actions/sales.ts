@@ -2,8 +2,8 @@
 import { z } from 'zod'
 import { act, needManage, needOwner } from '@/lib/action'
 
-import { amount, preorderEdit, quoteSchema, saleSchema, uuid, type QuoteInput, type SaleInput, type SaleResult } from '@/lib/sale-schemas'
-export type { QuoteInput, SaleInput, SaleResult }
+import { amount, preorderEdit, quoteSchema, returnSchema, saleSchema, uuid, type QuoteInput, type ReturnInput, type SaleInput, type SaleResult } from '@/lib/sale-schemas'
+export type { QuoteInput, ReturnInput, SaleInput, SaleResult }
 
 /* ---------- Caja ---------- */
 export async function openCashAction(opening: string) {
@@ -44,6 +44,17 @@ export async function registerSaleAction(input: SaleInput) {
 }
 
 /* ---------- Ventas y pagos ---------- */
+/** Devolución, cambio o merma sobre un ticket (dueño o administrador) */
+export async function registerReturnAction(input: ReturnInput) {
+  return act(async (ctx) => {
+    needManage(ctx)
+    const d = returnSchema.parse(input)
+    return ctx.db(async (tx) => {
+      const [r] = await tx`select public.register_sale_return(${d.sale_id}, ${JSON.stringify(d.items)}::text::jsonb, ${d.reason}, ${d.reason_text}, ${d.restock}, ${d.refund}, ${d.method}, ${d.id ?? null}, ${d.exchange ? JSON.stringify(d.exchange) : null}::text::jsonb) as r`
+      return r.r as { return_id: string; folio: number; refund: string; items_total: string; exchange_sale_id: string | null; charged: string }
+    })
+  })
+}
 export async function addPaymentAction(saleId: string, amt: string, method: string, note: string) {
   return act(async (ctx) => {
     // El cajero solo puede abonar a pedidos; la función de la base lo valida
