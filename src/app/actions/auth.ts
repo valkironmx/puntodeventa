@@ -1,4 +1,5 @@
 'use server'
+import { rateOk, TOO_MANY } from '@/lib/rate'
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
 import { cookies } from 'next/headers'
@@ -17,6 +18,7 @@ async function homeFor(uid: string): Promise<string> {
 export async function loginAction(_prev: { error?: string } | null, fd: FormData): Promise<{ error?: string }> {
   const p = loginSchema.safeParse({ email: fd.get('email'), password: fd.get('password') })
   if (!p.success) return { error: p.error.issues[0].message }
+  if (!(await rateOk('login', 30, 900))) return { error: TOO_MANY }
   const email = p.data.email.toLowerCase().trim()
   const [{ n }] = await sql`select count(*)::int n from app_auth.login_attempts where email = ${email} and not ok and at > now() - interval '15 minutes'`
   if (n >= 8) return { error: 'Demasiados intentos. Espera 15 minutos e inténtalo de nuevo.' }
@@ -37,6 +39,7 @@ const inviteSchema = z.object({ token: z.string().min(10), password: z.string().
 export async function acceptInviteAction(_prev: { error?: string } | null, fd: FormData): Promise<{ error?: string }> {
   const p = inviteSchema.safeParse({ token: fd.get('token'), password: fd.get('password') })
   if (!p.success) return { error: p.error.issues[0].message }
+  if (!(await rateOk('invite', 20, 900))) return { error: TOO_MANY }
   const [inv] = await sql`delete from app_auth.invites where token = ${p.data.token} returning user_id`
   const [u] = inv ? await sql`update auth.users set encrypted_password = extensions.crypt(${p.data.password}, extensions.gen_salt('bf')), updated_at = now()
     where id = ${inv.user_id} returning id` : []

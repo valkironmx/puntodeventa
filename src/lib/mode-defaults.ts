@@ -21,25 +21,31 @@ export const MODE_DEFAULTS: Record<Mode, {
   features: Features; ticketFooter: string | null
 }> = {
   food: {
-    title: 'Comida', description: 'Restaurantes, cafeterías, taquerías, panaderías, postres, food trucks.', example: 'Menú con tamaños, extras y notas por platillo',
+    title: 'Comida', description: 'Restaurantes, cafeterías, taquerías, postres.', example: 'Menú con tamaños y extras',
     categories: ['Desayunos', 'Comidas', 'Bebidas', 'Postres'], customFields: ['Preparación', 'Contiene (alérgenos)', 'Picante'],
     orderTypes: ['mostrador', 'comer_aqui', 'para_llevar', 'domicilio'], units: ['pieza', 'kg', 'g', 'l'],
     features: { inventory: false, variants: false, modifiers: true, units: true, duration: false, booking: false }, ticketFooter: null,
   },
   retail: {
-    title: 'Productos', description: 'Ropa, tenis, accesorios, ferretería, papelería, regalos, cualquier producto físico.', example: 'Variantes con stock propio, venta por pieza, kg o metro',
+    title: 'Productos', description: 'Ropa, accesorios, ferretería, papelería, regalos.', example: 'Tallas, colores y existencias',
     categories: ['Novedades', 'Ofertas'], customFields: ['Material', 'Garantía', 'SKU', 'Medidas'],
     orderTypes: ['mostrador', 'envio'], units: ['pieza', 'kg', 'g', 'm', 'cm'],
     features: { inventory: true, variants: true, modifiers: false, units: true, duration: false, booking: false }, ticketFooter: 'Cambios dentro de 15 días con ticket.',
   },
   service: {
-    title: 'Servicios', description: 'Barberías, estéticas, talleres, despachos, lavado de autos.', example: 'Duración, precio "Desde" y agenda de citas',
+    title: 'Servicios', description: 'Barberías, estéticas, talleres, despachos.', example: 'Agenda de citas y duración',
     categories: ['Cortes', 'Paquetes', 'Productos'], customFields: ['Incluye', 'Recomendado cada…'],
     orderTypes: ['en_local', 'domicilio'], units: ['pieza'],
     features: { inventory: true, variants: false, modifiers: true, units: false, duration: true, booking: true }, ticketFooter: 'Cancelaciones con 2 horas de anticipación.',
   },
 }
 
+/** Funciones que tienen sentido en cada tipo de negocio (las demás solo se muestran si están encendidas) */
+export const MODE_FEATURES: Record<Mode, (keyof Features)[]> = {
+  food: ['modifiers', 'units', 'inventory'],
+  retail: ['inventory', 'variants', 'units'],
+  service: ['booking', 'duration', 'modifiers', 'inventory'],
+}
 export function getFeatures(b: { mode: string; features?: Partial<Features> | null }): Features {
   const base = MODE_DEFAULTS[(b.mode as Mode) in MODE_DEFAULTS ? (b.mode as Mode) : 'food'].features
   return { ...base, ...(b.features ?? {}) }

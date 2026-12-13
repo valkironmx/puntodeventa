@@ -9,6 +9,8 @@ import { logoutAction, setCashDeviceAction } from '@/app/actions/auth'
 import { Icon } from './icons'
 import { DrawerProvider, NotifCtx } from './ui'
 import { initials } from '@/lib/format'
+import { applyTheme, themeVars } from '@/lib/theme'
+import { KeyboardDone } from './keyboard-done'
 import { ROLE_LABEL } from '@/lib/permissions'
 
 export interface ShellProps {
@@ -38,8 +40,10 @@ export function Shell(p: ShellProps) {
       <Icon name={icon} size={19} /> {label} {badge}
     </Link>
   )
+  useEffect(() => applyTheme(p.business.accent), [p.business.accent])
   return (
-    <div className={`screen panel wide ${collapsed ? 'collapsed' : ''}`} style={{ ['--g' as string]: p.business.accent }}>
+    <div className={`screen panel wide ${collapsed ? 'collapsed' : ''}`} style={themeVars(p.business.accent) as React.CSSProperties}>
+      <KeyboardDone />
       <NotifCtx.Provider value={notif}>
       <DrawerProvider
         drawer={(close, more) => (

@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client'
+import { applyTheme, themeVars } from '@/lib/theme'
+import { KeyboardDone } from '@/components/keyboard-done'
 import { Component, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Icon } from '@/components/icons'
 import { PaymentHistory, PaymentSheet } from '@/components/panel/payments'
@@ -162,8 +164,11 @@ function Shell() {
     const y = scrollMemo.get(rkey)
     if (y) requestAnimationFrame(() => { const el = document.querySelector('.m-view .scroll'); if (el) el.scrollTop = y })
   }, [rkey])
+  const accent = snap.business.accent
+  useEffect(() => applyTheme(accent), [accent])
   return (
-    <div className={`screen panel wide m-app ${isTab ? 'at-tab' : ''}`} style={{ ['--g' as string]: snap.business.accent }}>
+    <div className={`screen panel wide m-app ${isTab ? 'at-tab' : ''}`} style={themeVars(snap.business.accent) as React.CSSProperties}>
+      <KeyboardDone />
       <NotifCtx.Provider value={{ count: unread, clear: () => {} }}>
       <DrawerProvider drawer={(close, more) => (
         <>
@@ -214,12 +219,12 @@ function Shell() {
           </div>
         </>
       )}>
-        {/* Solo se avisa en grande si algo no se pudo subir; sin conexión es una línea delgada arriba */}
+        {/* Solo se avisa si algo no se pudo subir; "sin conexión" se ve en el menú, junto a Respaldo */}
         {failed ? (
           <button type="button" className="m-strip bad" onClick={() => go('/app/sync')}>
             <Icon name="x" size={13} /> {failed} movimiento(s) no se pudieron subir · Revisar
           </button>
-        ) : !s.online ? <div className="m-off-line" aria-label="Sin conexión" /> : null}
+        ) : null}
         <div className="m-view" onScrollCapture={(e) => { const t = e.target as HTMLElement; if (t.classList?.contains('scroll')) scrollMemo.set(getRouteKey(), t.scrollTop) }}>
           <View key={rkey} path={route.path} query={route.query} />
         </div>
@@ -326,7 +331,7 @@ function View({ path, query }: { path: string; query: URLSearchParams }) {
   const seg = (base: string) => decodeURIComponent(path.slice(base.length))
   if (path === '/app/pos') return <PosView />
   if (path === '/app/sync') return <SyncView />
-  if (path === '/app/pedidos') return query.get('t') === 'web' ? <WebOrdersView f={query.get('f') ?? 'pending'} /> : <PedidosView filter={query.get('f') ?? 'proximos'} />
+  if (path === '/app/pedidos') return query.get('t') === 'web' ? <WebOrdersView f={query.get('f') ?? 'pending'} /> : <PedidosView filter={query.get('f') ?? 'hoy'} />
   if (path === '/app/notificaciones') return show(pg.notificaciones, (d) => <V.NotificationsView {...d} />, 'Notificaciones')
   if (path === '/app/cuenta') return show(pg.cuenta, (d) => <V.AccountView {...d} />, 'Mi cuenta')
   if (path === '/app/citas') {
@@ -378,13 +383,13 @@ function View({ path, query }: { path: string; query: URLSearchParams }) {
 
 function WebOrdersView({ f }: { f: string }) {
   const snap = useStore().snap
-  const d = snap.pages?.[`pedidos-web:${f}`]
+  const d = snap.pages?.['pedidos-web:all'] ?? snap.pages?.[`pedidos-web:${f}`]
   return (
     <>
       <AppBar back={snap.user.role === 'cashier' ? '/app/pos' : '/app'} title="Pedidos" />
       <div className="scroll pad">
         {snap.business.mode !== 'service' ? <PedidosTabs tab="web" pending={(snap.pages?.['pedidos-web:pending'] as any)?.pending ?? 0} /> : null}
-        {d ? <V.WebOrdersBody {...d} /> : <div className="empty">Se descarga al tener conexión.</div>}
+        {d ? <V.WebOrdersBody {...d} f={f} /> : <div className="empty">Se descarga al tener conexión.</div>}
       </div>
     </>
   )
@@ -413,18 +418,13 @@ function PosView() {
 function PedidosView({ filter }: { filter: string }) {
   const snap = useStore().snap
   const all: PreorderRow[] = snap.preorders ?? []
-  const f = ['proximos', 'saldo', 'entregados', 'todos'].includes(filter) ? filter : 'proximos'
-  const live = (r: PreorderRow) => r.status !== 'cancelled'
-  const rows = all.filter((r) => f === 'todos' || (f === 'proximos' && !r.deliveredAt && live(r)) || (f === 'saldo' && Number(r.balance) > 0 && live(r)) || (f === 'entregados' && !!r.deliveredAt))
-    .sort((a, b) => (f === 'proximos' || f === 'saldo' ? 1 : -1) * (new Date(a.deliveryAt).getTime() - new Date(b.deliveryAt).getTime()))
   return (
     <>
       <AppBar back={snap.user.role === 'cashier' ? '/app/pos' : '/app'} title="Pedidos"
         right={<button className="btn sm" style={{ width: 'auto', padding: '0 14px' }} onClick={() => go('/app/pos')} aria-label="Nuevo pedido"><Icon name="plus" size={16} /><span className="hide-xs"> Nuevo</span></button>} />
       <div className="scroll pad">
         <PedidosTabs tab="pos" pending={(snap.pages?.['pedidos-web:pending'] as any)?.pending ?? 0} />
-        <PreorderList rows={rows} filter={f} canManage={snap.user.role !== 'cashier'}
-          counts={{ proximos: all.filter((r) => !r.deliveredAt && live(r)).length, saldo: all.filter((r) => Number(r.balance) > 0 && live(r)).length }} />
+        <PreorderList rows={all} filter={filter} canManage={snap.user.role !== 'cashier'} />
       </div>
     </>
   )
@@ -504,7 +504,7 @@ function VentaDetail({ id }: { id: string }) {
   const retItems = s ? (s.items as any[]).map((i, idx) => ({ ...i, id: i.id ?? (s.pending ? `${s.id}:${idx}` : null) })).filter((i) => i.id).map((i) => ({ id: i.id, title: i.title, qty: String(i.qty), returned: String(i.returned ?? 0), line_total: String(i.line_total), sale_unit: i.sale_unit, opts: i.opts ?? [] })) : []
   const canReturn = !!s && s.status !== 'cancelled' && snap.user.role !== 'cashier' && retItems.some((i) => Number(i.qty) - Number(i.returned) > 0)
   const ticketSale: TicketSale = {
-    folio: rec.folio, date: rec.date, items: rec.items, subtotal: rec.subtotal, tax: rec.tax, total: rec.total, payments: (rec.payments ?? []).map((p: any) => ({ method: p.method, amount: p.amount })),
+    folio: rec.folio, date: rec.date, items: rec.items, subtotal: rec.subtotal, tax: rec.tax, total: rec.total, payments: (rec.payments ?? []).map((p: any) => ({ method: p.method, amount: p.amount, date: p.date ?? p.at ?? null })),
     cash_received: rec.cashReceived ?? null, change: rec.change ?? null, balance: rec.balance,
     preorder: pre ? { customer: pre.customer, phone: pre.phone, deliveryAt: pre.deliveryAt, notes: pre.notes, fields: pre.fields } : null,
   }

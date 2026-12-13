@@ -7,9 +7,11 @@ import { Field, Sw, useAction, useToast } from '@/components/ui'
 import { initials, storageUrl } from '@/lib/format'
 import type { ScheduleRow } from '@/lib/hours'
 import { ORDER_TYPE_LABELS } from '@/lib/mode-defaults'
-import { dominantColor, uploadImage } from '@/lib/image'
+import { uploadImage } from '@/lib/image'
+import { DEFAULT_ACCENT, themeVars } from '@/lib/theme'
+import { ColorPicker } from '@/components/color-picker'
 
-const PALETTE = ['#1F8A6B', '#2F5FD0', '#C2562B', '#B4233C', '#7A3FC2', '#16211D']
+const PALETTE = ['#FFC83D', '#1F8A6B', '#2F5FD0', '#C2562B', '#B4233C', '#7A3FC2', '#16211D']
 const LINKS: [string, string, string, string, string][] = [
   ['whatsapp', 'wa', 'WhatsApp', 'whatsapp', 'Número a 10 dígitos'],
   ['facebook', 'facebook', 'Facebook', 'facebook', 'Usuario o enlace de tu página'],
@@ -52,7 +54,7 @@ export function CustomizeForm({ b, onSaved, compact, booking, catalogWord, avail
     try {
       const path = await uploadImage(file, kind, b.id)
       if (kind === 'hero') {
-        const color = f.accent_auto ? await dominantColor(file) : f.accent_color
+        const color = f.accent_color
         setF((x) => ({ ...x, hero_path: path, hero_focal_x: 50, hero_focal_y: 50, accent_color: color }))
       } else set('logo_path', path)
     } catch (err) { toast(err instanceof Error ? err.message : 'No se pudo subir', true) }
@@ -86,7 +88,7 @@ export function CustomizeForm({ b, onSaved, compact, booking, catalogWord, avail
       {compact ? null : (
         <div className="box" style={{ marginTop: 12 }}>
           <b style={{ fontSize: 13.5 }}>Botones del banner principal</b>
-          <div className="hint" style={{ margin: '2px 0 10px' }}>El banner muestra el nombre de tu negocio, el horario de hoy y hasta 4 botones. Activa los que quieras y escribe a dónde llevan.</div>
+          <div className="hint" style={{ margin: '2px 0 10px' }}>Elige hasta 4 botones para el banner y escribe a dónde llevan.</div>
           <div className={`hl-row ${f.hero_links.call !== false ? 'on' : ''}`}>
             <div className="hl-top">
               <span className="hl-ic"><Icon name="phone" size={18} /></span>
@@ -168,12 +170,14 @@ export function CustomizeForm({ b, onSaved, compact, booking, catalogWord, avail
         <div style={{ height: 14 }} />
         {logoBox}
         <div className="box">
-          <b style={{ fontSize: 13.5 }}>Color de acento</b>
+          <b style={{ fontSize: 15 }}>Color de tu sistema</b>
+          <div className="hint" style={{ marginTop: 2 }}>Un solo color pinta botones, menú y tu página pública.</div>
           <div className="sws" style={{ marginTop: 10 }}>
-            <button type="button" className={`swc auto ${f.accent_auto ? 'on' : ''}`} onClick={() => set('accent_auto', true)} aria-label="Automático (de la portada)" title="Automático" />
-            {PALETTE.map((c) => <button type="button" key={c} className={`swc ${!f.accent_auto && f.accent_color.toLowerCase() === c.toLowerCase() ? 'on' : ''}`} style={{ background: c }} onClick={() => setF((x) => ({ ...x, accent_color: c, accent_auto: false }))} aria-label={`Color ${c}`} />)}
+            {PALETTE.map((c) => <button type="button" key={c} className={`swc ${f.accent_color.toLowerCase() === c.toLowerCase() ? 'on' : ''}`} style={{ background: c }} onClick={() => setF((x) => ({ ...x, accent_color: c, accent_auto: false }))} aria-label={c === DEFAULT_ACCENT ? 'Amarillo (color original)' : `Color ${c}`} />)}
           </div>
-          <div className="hint">Automático toma el color dominante de tu portada al subirla.</div>
+          <ColorPicker value={f.accent_color} onChange={(c) => setF((x) => ({ ...x, accent_color: c, accent_auto: false }))} />
+          <div className="btn sm" style={{ ...(themeVars(f.accent_color) as React.CSSProperties), marginTop: 12, pointerEvents: 'none' }} aria-hidden>Así se verán tus botones</div>
+          {f.accent_color.toUpperCase() !== DEFAULT_ACCENT ? <button type="button" className="lk" style={{ marginTop: 6 }} onClick={() => setF((x) => ({ ...x, accent_color: DEFAULT_ACCENT, accent_auto: false }))}>Volver al color original</button> : null}
         </div>
         <Field label="Nombre del negocio"><input className="inp" value={f.name} onChange={(e) => set('name', e.target.value)} maxLength={80} /></Field>
         <Field label="Eslogan"><input className="inp" value={f.tagline} onChange={(e) => set('tagline', e.target.value)} maxLength={120} /></Field>

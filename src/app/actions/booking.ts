@@ -2,6 +2,7 @@
 import { z } from 'zod'
 import { act, needManage, type Res } from '@/lib/action'
 import { asUser, errMsg } from '@/lib/db'
+import { rateOk, TOO_MANY } from '@/lib/rate'
 
 const uuid = z.string().uuid()
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -10,6 +11,7 @@ const time = z.string().regex(/^\d{2}:\d{2}$/)
 /* ---------- Público (anon) ---------- */
 export async function publicSlotsAction(businessId: string, productId: string, membershipId: string | null, day: string): Promise<string[]> {
   const d = z.object({ b: uuid, p: uuid, m: uuid.nullable(), day: date }).parse({ b: businessId, p: productId, m: membershipId, day })
+  if (!(await rateOk('slots', 180, 600))) return []
   const rows = await asUser(null, (tx) => tx`select starts_at from public.available_slots(${d.b}, ${d.p}, ${d.m}, ${d.day}::date)`)
   return rows.map((r) => (r.starts_at as Date).toISOString())
 }
@@ -20,6 +22,7 @@ export async function requestAppointmentAction(input: { slug: string; productId:
       slug: z.string().max(60), productId: uuid, membershipId: uuid.nullable(), startsAt: z.string().datetime(),
       name: z.string().trim().min(2, 'Escribe tu nombre').max(80), phone: z.string().trim().regex(/^\d{10}$/, 'Escribe tu WhatsApp a 10 dígitos'), notes: z.string().max(300),
     }).parse(input)
+    if (!(await rateOk('appt', 8, 600))) return { ok: false, error: TOO_MANY }
     const token = await asUser(null, async (tx) =>
       (await tx`select public.request_appointment(${d.slug}, ${d.productId}, ${d.membershipId}, ${d.startsAt}::timestamptz, ${d.name}, ${d.phone}, ${d.notes}) as t`)[0].t as string)
     return { ok: true, data: token }
@@ -28,6 +31,7 @@ export async function requestAppointmentAction(input: { slug: string; productId:
 
 export async function cancelPublicAppointmentAction(token: string): Promise<Res> {
   try {
+    if (!(await rateOk('appt-cancel', 20, 600))) return { ok: false, error: TOO_MANY }
     await asUser(null, (tx) => tx`select public.cancel_appointment_public(${z.string().min(10).max(40).parse(token)})`)
     return { ok: true }
   } catch (e) { return { ok: false, error: errMsg(e) } }

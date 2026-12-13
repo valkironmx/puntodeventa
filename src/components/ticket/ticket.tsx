@@ -11,7 +11,7 @@ export interface TicketSale {
   folio: number; date: string | Date
   items: { title: string; qty: string | number; unit_price: string | number; list_price?: string | number | null; deal?: boolean | null; line_total: string | number; sale_unit: string; opts?: string[]; notes?: string | null }[]
   subtotal: string | number; tax: string | number; total: string | number
-  payments: { method: string; amount: string | number }[]; cash_received?: string | number | null; change?: string | number | null
+  payments: { method: string; amount: string | number; date?: string | Date | null }[]; cash_received?: string | number | null; change?: string | number | null
   balance?: string | number | null
   preorder?: { customer: string; phone?: string | null; deliveryAt: string; notes?: string | null; fields?: { label: string; value: string }[] } | null
 }
@@ -65,7 +65,19 @@ export function Ticket({ s, sale, business, cashier, device, qrUrl, qrLabel, tax
         </div>
       ) : <div style={{ height: 6 }} />}
       <div className="tk-total"><span>TOTAL</span><b>{money(sale.total)}</b></div>
-      {s.show_payment && sale.payments.length ? (
+      {sale.preorder || Number(sale.balance ?? 0) > 0 ? (
+        // Pedidos y ventas con abonos: historial de pagos y cuánto falta
+        <div className="tk-hist">
+          <div className="tk-h">Historial de pagos</div>
+          {sale.payments.length ? sale.payments.map((p, i) => (
+            <div key={i}><span>{fmtDateShort(p.date ?? sale.date)} · {METHOD[p.method] ?? p.method}</span><span>{money(p.amount)}</span></div>
+          )) : <div><span>Sin pagos todavía</span><span>{money(0)}</span></div>}
+          <div className="tk-paid"><span>Pagado</span><b>{money(sale.payments.reduce((a, p) => a + Number(p.amount), 0))}</b></div>
+          {Number(sale.balance ?? 0) > 0
+            ? <div className="tk-due"><span>RESTA POR PAGAR</span><b>{money(sale.balance)}</b></div>
+            : <div className="tk-due ok"><span>LIQUIDADO</span><b>✓</b></div>}
+        </div>
+      ) : s.show_payment && sale.payments.length ? (
         <div className="tk-pay">
           {sale.payments.map((p, i) => <div key={i}><span>{METHOD[p.method] ?? p.method}</span><span>{money(p.method === 'cash' && sale.payments.length === 1 && sale.cash_received ? sale.cash_received : p.amount)}</span></div>)}
           {Number(sale.change ?? 0) > 0 ? <div><span>Cambio</span><span>{money(sale.change)}</span></div> : null}

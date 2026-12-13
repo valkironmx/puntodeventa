@@ -70,7 +70,7 @@ function BluetoothBox({ paper }: { paper: number }) {
     return (
       <div className="box">
         <div className="prn"><span className="qi"><Icon name="bt" /></span><div><b>Impresora Bluetooth</b><small style={{ color: 'var(--mut)' }}>Se usa desde la app Android</small></div></div>
-        <div className="hint">Instala la app en el teléfono o tableta, vincula la impresora en Ajustes › Bluetooth y elígela aquí mismo dentro de la app.</div>
+        <div className="hint">Para imprimir por Bluetooth usa la app del teléfono y elige ahí tu impresora.</div>
       </div>
     )
   }
@@ -92,14 +92,14 @@ function BluetoothBox({ paper }: { paper: number }) {
         </>
       ) : (
         <>
-          <div className="hint">1. Enciende la impresora y déjala cerca del teléfono. 2. Activa el Bluetooth. 3. Toca “Buscar impresoras” (tarda unos segundos). No hace falta vincularla en Ajustes.</div>
+          <div className="hint">1. Enciende la impresora. 2. Activa el Bluetooth. 3. Toca “Buscar impresoras”.</div>
           <button className="btn sm" style={{ marginTop: 10 }} disabled={busy} onClick={search}><Icon name="bt" size={16} /> {busy && left > 0 ? `Buscando cerca… ${left} s` : busy ? 'Buscando…' : 'Buscar impresoras'}</button>
         </>
       )}
       {devs ? (
         <div className="bt-list">
-          {devs.length === 0 ? <div className="hint">No se encontró nada cerca. Revisa que la impresora esté encendida y que no esté conectada a otro teléfono o a su propia app.</div> : null}
-          {devs.length > 0 && !devs.some((d) => d.printer) ? <div className="hint">¿No ves tu impresora? Apágala y préndela, ciérrale cualquier otra app de impresión y vuelve a buscar. Si tienes Android 11 o anterior, activa la Ubicación.</div> : null}
+          {devs.length === 0 ? <div className="hint">No se encontró nada. Revisa que esté encendida y no conectada a otro teléfono.</div> : null}
+          {devs.length > 0 && !devs.some((d) => d.printer) ? <div className="hint">¿No aparece? Apágala y préndela, y vuelve a buscar. En Android 11 o anterior activa la Ubicación.</div> : null}
           {devs.map((d, k) => {
             const noName = d.name === d.address
             const first = noName && (k === 0 || devs[k - 1].name !== devs[k - 1].address)

@@ -10,7 +10,7 @@
 .m-login-card .err{margin-bottom:12px}
 .m-logo{width:58px;height:58px;border-radius:16px;background:#1F8A6B;color:#fff;display:grid;place-items:center}
 .m-link{display:block;margin:14px auto 0;border:0;background:none;color:var(--g);font-weight:700;font-size:13.5px;cursor:pointer}
-.m-strip{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;border:0;font:inherit;font-size:12.5px;font-weight:700;padding:calc(6px + var(--sat)) 12px 6px;background:var(--g);color:#fff;cursor:pointer}
+.m-strip{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;border:0;font:inherit;font-size:13.5px;font-weight:700;padding:calc(6px + var(--sat)) 12px 6px;background:var(--g);color:#fff;cursor:pointer}
 .m-strip.off{background:#57504A}
 .m-strip.bad{background:#C53030}
 .m-strip+.appbar,.m-strip~.appbar{padding-top:12px}
@@ -24,7 +24,7 @@
 .m-pass{position:relative}
 .m-pass .inp{padding-right:48px}
 .m-pass button{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:38px;height:38px;border:0;border-radius:12px;background:none;color:var(--mut);display:grid;place-items:center;cursor:pointer}
-.m-or{display:flex;align-items:center;gap:10px;margin:20px 0 12px;color:var(--mut);font-size:12.5px;font-weight:600}
+.m-or{display:flex;align-items:center;gap:10px;margin:20px 0 12px;color:var(--mut);font-size:13.5px;font-weight:600}
 .m-or::before,.m-or::after{content:'';flex:1;height:1px;background:var(--line)}
 .m-signup{width:100%}
 .m-sheet-bg{position:fixed;inset:0;background:rgba(15,25,20,.42);display:flex;align-items:flex-end;justify-content:center;z-index:50;animation:mfade .18s}
@@ -33,11 +33,11 @@
 .m-sheet p{margin:0 auto 14px;color:var(--mut);font-size:14px;line-height:1.45;max-width:300px}
 .m-sheet .btn{display:flex;width:100%;justify-content:center;opacity:.45;pointer-events:none}
 .m-sheet-ic{width:58px;height:58px;margin:0 auto;border-radius:18px;background:var(--g2);color:var(--g);display:grid;place-items:center}
-.m-soon{display:inline-block;margin-bottom:16px;padding:5px 12px;border-radius:99px;background:#FFF3D6;color:#A26700;font-size:12px;font-weight:800}
+.m-soon{display:inline-block;margin-bottom:16px;padding:5px 12px;border-radius:99px;background:#FFF3D6;color:#A26700;font-size:13px;font-weight:800}
 @keyframes mup{from{transform:translateY(100%)}to{transform:none}}
 @keyframes mfade{from{opacity:0}to{opacity:1}}
 .m-staff{display:flex;gap:10px;overflow-x:auto;margin:0 -4px 16px;padding:2px 4px 6px}
-.m-staff button{flex:none;width:72px;display:flex;flex-direction:column;align-items:center;gap:6px;border:0;background:none;font-size:12px;font-weight:700;cursor:pointer;overflow:hidden;white-space:nowrap}
+.m-staff button{flex:none;width:72px;display:flex;flex-direction:column;align-items:center;gap:6px;border:0;background:none;font-size:13px;font-weight:700;cursor:pointer;overflow:hidden;white-space:nowrap}
 .m-staff span{width:52px;height:52px;border-radius:50%;background:var(--g2);color:var(--g);display:grid;place-items:center;font-size:15px;font-weight:800}
 .m-sheet .pin-dots{margin:6px 0 16px}
 .m-sheet .numpad button{display:grid;place-items:center}
@@ -51,5 +51,5 @@ button.m-out .av{background:#FDECEC;color:#C53030}
 
 /* Sin conexión: solo una línea delgada arriba (el detalle está en Respaldo) */
 .m-off-line{position:fixed;left:0;right:0;top:var(--sat);height:3px;background:#E8A317;z-index:60;pointer-events:none}
-.ditem .d-off{white-space:nowrap;margin-left:6px;font-size:11.5px;font-weight:600;color:#B7791F}
-.m-strip.bad{font-size:12px;padding:calc(4px + var(--sat)) 12px 4px}
+.ditem .d-off{white-space:nowrap;margin-left:6px;font-size:13px;font-weight:600;color:#B7791F}
+.m-strip.bad{font-size:13px;padding:calc(4px + var(--sat)) 12px 4px}

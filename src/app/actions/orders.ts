@@ -2,6 +2,7 @@
 import { z } from 'zod'
 import { act, type Res } from '@/lib/action'
 import { asUser, errMsg } from '@/lib/db'
+import { rateOk, TOO_MANY } from '@/lib/rate'
 
 const uuid = z.string().uuid()
 
@@ -18,6 +19,7 @@ export async function requestOrderAction(input: {
       address: z.string().trim().max(160),
       items: z.array(z.object({ product_id: uuid, qty: z.number().positive().max(999), options: z.array(z.string().max(60)).max(20), notes: z.string().max(120) })).min(1, 'Tu pedido está vacío').max(50),
     }).parse(input)
+    if (!(await rateOk('order', 12, 600))) return { ok: false, error: TOO_MANY }
     const token = await asUser(null, async (tx) =>
       (await tx`select public.request_order(${d.slug}, ${JSON.stringify(d.items)}::text::jsonb, ${d.name}, ${d.orderType}, ${d.address || null}) as t`)[0].t as string)
     return { ok: true, data: token }
@@ -26,6 +28,7 @@ export async function requestOrderAction(input: {
 
 export async function publicOrderAction(token: string) {
   const t = z.string().regex(/^[A-Za-z0-9]{10,40}$/).parse(token)
+  if (!(await rateOk('order-view', 240, 600))) throw new Error(TOO_MANY)
   return asUser(null, async (tx) => (await tx`select public.public_order(${t}) as o`)[0].o)
 }
 

@@ -281,7 +281,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
       </>}>
         <div className="ttl pos-ttl">{appointment ? <>Cobrar <span>cita</span></> : preorder ? <>Nuevo <span>pedido</span></> : quote ? <>Nueva <span>cotización</span></> : <>Punto de <span>venta</span></>}</div>
         <label className="search pos-q"><Icon name="search" size={18} />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={searchPh} aria-label={searchPh} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar" aria-label={searchPh} />
         </label>
       </AppBar>
       {canPreorder || showQuote ? <div className="pos-mode-row">{modeTabs('full')}</div> : null}
@@ -603,6 +603,8 @@ function PaySheet({ inline, preorder, lines, setLines, doc, rate, disc, setDisc,
   const [pstep, setPstep] = useState(0)
   const [sstep, setSstep] = useState(0)
   const [noteOpen, setNoteOpen] = useState<Record<string, boolean>>({})
+  // Con muchos productos la lista se pliega para que el pago quede a la vista
+  const [showLines, setShowLines] = useState(() => lines.length <= 2)
 
   // Lo que se cobra ahora: el total de la venta o el anticipo del pedido
   const due = preorder ? Math.min(toCents(advance), doc.total) : doc.total
@@ -687,15 +689,15 @@ function PaySheet({ inline, preorder, lines, setLines, doc, rate, disc, setDisc,
     <>
       {due > 0 ? (
         <>
-          <div className="sec" style={{ marginTop: preorder ? undefined : 10 }}>{preorder ? 'Cómo paga el anticipo' : 'Método de pago'}</div>
+          {preorder ? <div className="sec">Cómo paga el anticipo</div> : <div className="co-lbl">Forma de pago</div>}
           <Seg value={method} options={[['cash', 'Efectivo'], ['card', 'Tarjeta'], ['transfer', 'Transfer.'], ['mixed', 'Mixto']]} onChange={(m) => { setMethod(m); setRecv(''); setMix({ cash: '', card: '', transfer: '' }) }} />
           {method === 'cash' ? (
             <>
-              <div className="g2" style={{ marginTop: 12 }}>
+              <div className="g2 co-cash">
                 <Field label="Recibido"><div className="money"><input className="inp" inputMode="decimal" value={recv} placeholder={fromCents(cashDue)} onChange={(e) => money2(e.target.value) && setRecv(e.target.value)} /></div></Field>
                 <Field label="Cambio"><div className={`inp chg ${change < 0 ? 'neg' : ''}`}>{change < 0 ? `Faltan ${centsMoney(-change)}` : centsMoney(change)}</div></Field>
               </div>
-              <div className="rowbtn">
+              <div className="rowbtn co-quick">
                 <button className="chip" onClick={() => setRecv('')}>Exacto</button>
                 {[200, 500, 1000].filter((x) => x * 100 >= cashDue).slice(0, 2).map((x) => <button key={x} className="chip" onClick={() => setRecv(String(x))}>${x}</button>)}
               </div>
@@ -840,9 +842,17 @@ function PaySheet({ inline, preorder, lines, setLines, doc, rate, disc, setDisc,
   const extrasSummary = [extraDisc > 0 ? `Descuento −${centsMoney(extraDisc)}` : '', table ? `Mesa ${table}` : '', name, orderTypes.length > 1 && orderType !== orderTypes[0] ? ORDER_TYPE_LABELS[orderType] : ''].filter(Boolean).join(' · ')
   const saleMain = (
     <>
-      {linesJsx}
+      {lines.length > 2 ? (
+        <button type="button" className={`co-sum ${showLines ? 'open' : ''}`} onClick={() => setShowLines((v) => !v)} aria-expanded={showLines}>
+          <span className="co-sum-n">{nProducts}</span>
+          <span className="co-sum-t"><b>{nProducts === 1 ? 'producto' : 'productos'}</b><small>{lines.map((l) => l.title).join(', ')}</small></span>
+          <span className="co-sum-a">{showLines ? 'Ocultar' : 'Ver'} <Icon name="chevD" size={14} /></span>
+        </button>
+      ) : null}
+      {lines.length <= 2 || showLines ? linesJsx : null}
+      {promo?.warn && lines.length > 2 && !showLines ? promo.warn : null}
       {payJsx}
-      <div style={{ height: 14 }} />
+      <div style={{ height: 10 }} />
       <Fold title="Más opciones" summary={extrasSummary || `Descuento${mode === 'food' ? ', mesa' : ''}, cliente y desglose`}>
         <DiscountBox disc={disc} setDisc={setDisc} gross={gross} applied={extraDisc} />
         <div className="g2" style={{ marginTop: 12 }}>
@@ -856,11 +866,7 @@ function PaySheet({ inline, preorder, lines, setLines, doc, rate, disc, setDisc,
   )
   const saleFoot = (
     <>
-      <div className="wfoot-tot">
-        <div><small>Total</small><b>{centsMoney(doc.total)}</b></div>
-        {extraDisc + discount > 0 ? <div><small>Descuento</small><b className="rest">−{centsMoney(extraDisc + discount)}</b></div> : <div />}
-        {method === 'cash' && due > 0 ? <div><small>Cambio</small><b>{change < 0 ? '—' : centsMoney(change)}</b></div> : <div />}
-      </div>
+      {extraDisc + discount > 0 ? <div className="co-disc">Incluye descuento de <b>−{centsMoney(extraDisc + discount)}</b></div> : null}
       <div className="wnav">
         <button type="button" className="btn" disabled={busy || !ok} onClick={submit}>
           <Icon name="check" /> {busy ? 'Cobrando…' : `Cobrar ${centsMoney(doc.total)}`}

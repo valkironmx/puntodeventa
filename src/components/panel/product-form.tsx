@@ -30,7 +30,7 @@ export function ProductForm({ product, cats, terms, features, mode, businessId, 
     sale_unit: p?.sale_unit ?? 'pieza', price: num(p?.price), sale_price: num(p?.sale_price),
     price_from: p?.price_from ?? false, duration_min: p?.duration_min ? String(p.duration_min) : mode === 'service' ? '30' : '',
     tax_mode: (p?.tax_mode ?? 'global') as ProductTaxMode,
-    track_stock: p ? p.track_stock : features.inventory && mode !== 'service', stock: p ? num(p.stock) : '0',
+    track_stock: p ? p.track_stock : features.inventory && mode !== 'service', stock: p ? num(p.stock) : '',
     show_in_catalog: p?.show_in_catalog ?? true, active: p?.active ?? true, featured: p?.featured ?? false,
   })
   const [images, setImages] = useState<string[]>(p?.images ?? [])
@@ -142,7 +142,9 @@ export function ProductForm({ product, cats, terms, features, mode, businessId, 
           <Fold title="Existencias" summary={f.track_stock ? `Controladas · ${f.stock || 0} ${f.sale_unit}` : 'Sin control'}>
             <SwRow title="Controlar existencias" hint="Se marca “Agotado” automáticamente al llegar a 0." on={f.track_stock} onChange={(v) => set('track_stock', v)} />
             {f.track_stock && !groups.some((g) => g.options.some((o) => o.track_stock)) ? (
-              <Field label={`Existencias (${f.sale_unit})`}><input className="inp" inputMode="decimal" value={f.stock} onChange={(e) => /^\d*\.?\d{0,3}$/.test(e.target.value) && set('stock', e.target.value)} /></Field>
+              <Field label={`Existencias (${f.sale_unit})`}><input className="inp" inputMode="decimal" value={f.stock} placeholder="0" onChange={(e) => /^\d*\.?\d{0,3}$/.test(e.target.value) && set('stock', e.target.value)} /></Field>
+            ) : f.track_stock ? (
+              <div className="hint">Las existencias se cuentan por variante: {groups.flatMap((g) => g.options).filter((o) => o.track_stock).map((o) => `${o.label || 'sin nombre'} ${o.stock || 0}`).join(' · ')}. Se cambian en “{terms.optionsTitle}”. Si todas llegan a 0 se marca “Agotado”.</div>
             ) : null}
           </Fold>
         ) : null}
@@ -164,16 +166,16 @@ export function ProductForm({ product, cats, terms, features, mode, businessId, 
                   <input className="inp" style={{ flex: '1 1 40%' }} value={o.label} placeholder="Opción" onChange={(e) => setO({ label: e.target.value })} />
                   <input className="inp" style={{ flex: '0 0 26%' }} inputMode="decimal" value={o.price_delta} placeholder="+$" aria-label="Precio extra" onChange={(e) => /^\d*\.?\d{0,2}$/.test(e.target.value) && setO({ price_delta: e.target.value })} />
                   {g.type === 'variant' && f.track_stock ? (
-                    <input className="inp" style={{ flex: '0 0 22%' }} inputMode="decimal" value={o.stock} placeholder="Stock" aria-label="Existencias de la variante" onChange={(e) => /^\d*\.?\d{0,3}$/.test(e.target.value) && setO({ stock: e.target.value, track_stock: true })} />
+                    <input className="inp" style={{ flex: '0 0 22%' }} inputMode="decimal" value={o.stock} placeholder="Stock" aria-label="Existencias de la variante" onChange={(e) => /^\d*\.?\d{0,3}$/.test(e.target.value) && setO({ stock: e.target.value, track_stock: e.target.value !== '' })} />
                   ) : null}
                   <button type="button" className="xbtn" onClick={() => setGroup(gi, { ...g, options: g.options.filter((_, i) => i !== oi) })} aria-label="Quitar opción"><Icon name="x" size={16} /></button>
                 </div>
               )
             })}
-            <button type="button" className="addl" style={{ border: 0, background: 'none' }} onClick={() => setGroup(gi, { ...g, options: [...g.options, { label: '', price_delta: '', track_stock: g.type === 'variant' && f.track_stock, stock: '0', sku: null }] })}><Icon name="plus" size={16} /> Agregar opción</button>
+            <button type="button" className="addl" style={{ border: 0, background: 'none' }} onClick={() => setGroup(gi, { ...g, options: [...g.options, { label: '', price_delta: '', track_stock: false, stock: '', sku: null }] })}><Icon name="plus" size={16} /> Agregar opción</button>
           </div>
         ))}
-        <button type="button" className="addl" style={{ border: 0, background: 'none' }} onClick={() => setGroups((x) => [...x, { name: terms.optionsGroup, type: variantType, options: [{ label: '', price_delta: '', track_stock: variantType === 'variant' && f.track_stock, stock: '0', sku: null }] }])}><Icon name="plus" size={16} /> Agregar grupo de opciones</button>
+        <button type="button" className="addl" style={{ border: 0, background: 'none' }} onClick={() => setGroups((x) => [...x, { name: terms.optionsGroup, type: variantType, options: [{ label: '', price_delta: '', track_stock: false, stock: '', sku: null }] }])}><Icon name="plus" size={16} /> Agregar grupo de opciones</button>
         </Fold>
 
         <Fold title="Campos personalizados" summary={fields.length ? fields.map((x) => x.label).filter(Boolean).join(', ') || `${fields.length}` : 'Ninguno'}>

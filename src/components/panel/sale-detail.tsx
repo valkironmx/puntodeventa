@@ -98,11 +98,11 @@ export function SaleDetail({ sale, items, payments, ticket, canCancel, device, o
         {/* Render dedicado para exportar / imprimir */}
         <div style={{ position: 'absolute', left: -9999, top: 0 }}>
           <Ticket s={ticket.settings} business={ticket.business} qrUrl={ticket.qrUrl} qrLabel={ticket.qrLabel} taxRate={ticket.taxRate} cashier={sale.cashier} device={device} printable
-            sale={{ folio: sale.folio, date: sale.date, items, subtotal: sale.subtotal, tax: sale.tax, total: sale.total, payments: payments.map((p) => ({ method: p.method, amount: p.amount })), cash_received: sale.cash_received, change: sale.change,
+            sale={{ folio: sale.folio, date: sale.date, items, subtotal: sale.subtotal, tax: sale.tax, total: sale.total, payments: payments.map((p) => ({ method: p.method, amount: p.amount, date: p.date })), cash_received: sale.cash_received, change: sale.change,
               balance: sale.balance, preorder: sale.source === 'encargo' && sale.delivery_at ? { customer: sale.customer ?? '', phone: sale.phone, deliveryAt: sale.delivery_at, notes: sale.notes, fields: sale.fields } : null }} />
           <div ref={tkRef} className="tk-export">
             <Ticket s={ticket.settings} business={ticket.business} qrUrl={ticket.qrUrl} qrLabel={ticket.qrLabel} taxRate={ticket.taxRate} cashier={sale.cashier} device={device}
-            sale={{ folio: sale.folio, date: sale.date, items, subtotal: sale.subtotal, tax: sale.tax, total: sale.total, payments: payments.map((p) => ({ method: p.method, amount: p.amount })), cash_received: sale.cash_received, change: sale.change,
+            sale={{ folio: sale.folio, date: sale.date, items, subtotal: sale.subtotal, tax: sale.tax, total: sale.total, payments: payments.map((p) => ({ method: p.method, amount: p.amount, date: p.date })), cash_received: sale.cash_received, change: sale.change,
               balance: sale.balance, preorder: sale.source === 'encargo' && sale.delivery_at ? { customer: sale.customer ?? '', phone: sale.phone, deliveryAt: sale.delivery_at, notes: sale.notes, fields: sale.fields } : null }} />
           </div>
         </div>

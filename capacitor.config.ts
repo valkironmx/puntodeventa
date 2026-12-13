@@ -18,7 +18,8 @@ const config: CapacitorConfig = {
     allowMixedContent: server.startsWith('http://') || !server,
   },
   plugins: {
-    SystemBars: { insetsHandling: 'css', initialViewportFitValueHint: 'cover' },
+    // Las barras del sistema (hora/Wi-Fi arriba, botones abajo) las aparta MainActivity: igual en todos los teléfonos
+    SystemBars: { insetsHandling: 'disable' },
     SplashScreen: { launchShowDuration: 700, backgroundColor: '#1F8A6B', showSpinner: false },
   },
 }

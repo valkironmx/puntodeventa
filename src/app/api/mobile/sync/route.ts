@@ -7,6 +7,8 @@ export const OPTIONS = (req: Request) => new Response(null, { status: 204, heade
 export const POST = (req: Request) => handle(req, async () => {
   const ctx = await ctxFromToken(bearer(req))
   const body = (await req.json()) as { ops?: unknown }
-  const results = await applyOps(ctx, opsSchema.parse(body.ops ?? []))
-  return { results, snapshot: await snapshot(ctx) }
+  const ops = opsSchema.parse(body.ops ?? [])
+  const results = await applyOps(ctx, ops)
+  // Los datos se arman de nuevo con el negocio ya actualizado (p. ej. si se cambió el modo o el nombre)
+  return { results, snapshot: await snapshot(ops.length ? await ctxFromToken(bearer(req)) : ctx) }
 })

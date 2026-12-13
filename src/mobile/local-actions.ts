@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Cambios del panel aplicados al instante en los datos del teléfono (sin esperar al servidor).
 // Cada función recibe el paquete de datos (snap) y los mismos argumentos que la acción del servidor.
+import { TERMS, type Mode } from '@/lib/terms'
+import { getFeatures, modeDefaults } from '@/lib/mode-defaults'
 type Snap = any
 const uuid = () => crypto.randomUUID()
 const num = (v: unknown) => Number(v ?? 0)
@@ -119,7 +121,29 @@ const R: Record<string, (s: Snap, a: any[], op: { id: string; at: string; user?:
     if ('hero_path' in d && pg.home) pg.home.hero = d.hero_path ? `/storage/${d.hero_path}` : null
     if (d.order_types && s.pos) s.pos.orderTypes = d.order_types
   },
-  setModeAction(s, [mode]) { if (pages(s).ajustes) s.pages.ajustes.mode = mode },
+  // Cambio de modo (comida, productos, servicios): palabras y punto de venta al instante; el resto llega al sincronizar
+  setModeAction(s, [mode]) {
+    const prev = s.business.mode
+    if (pages(s).ajustes) s.pages.ajustes.mode = mode
+    const t = TERMS[mode as Mode]
+    if (!t) return
+    s.business.mode = mode
+    s.business.catalogWord = t.catalog
+    s.business.itemWord = t.item
+    if (s.pos) { s.pos.mode = mode; s.pos.searchPh = `Buscar ${t.item}...` }
+    const f = getFeatures({ mode })
+    s.booking = f.booking
+    const pg = pages(s)
+    if (pg.ajustes) {
+      const old: string[] = modeDefaults({ mode: prev }).customFields
+      const own = (pg.ajustes.labels ?? []).some((l: string) => !old.includes(l))
+      pg.ajustes.features = f; pg.ajustes.booking = f.booking; pg.ajustes.item = t.item
+      if (!own) pg.ajustes.labels = modeDefaults({ mode }).customFields
+      if (!own && s.pos) s.pos.fieldSuggestions = pg.ajustes.labels
+    }
+    if (pg.home) pg.home.booking = f.booking
+    eachPage(s, 'producto:', (p) => { p.features = f })
+  },
   setFeaturesAction(s, [f]) {
     const pg = pages(s)
     if (pg.ajustes) pg.ajustes.features = { ...pg.ajustes.features, ...f }

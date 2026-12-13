@@ -1,6 +1,7 @@
 'use server'
 import { z } from 'zod'
 import { act, needManage } from '@/lib/action'
+import { modeDefaults } from '@/lib/mode-defaults'
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/)
 const schedRow = z.object({ days: z.string().max(30), dow: z.array(z.number().int().min(0).max(6)), open: z.string().regex(/^\d{2}:\d{2}$/), close: z.string().regex(/^\d{2}:\d{2}$/), enabled: z.boolean() })
@@ -51,7 +52,13 @@ export async function setModeAction(mode: string) {
   return act(async (ctx) => {
     needManage(ctx)
     const m = z.enum(['food', 'retail', 'service']).parse(mode)
-    await ctx.db((tx) => tx`update public.businesses set mode = ${m} where id = ${ctx.business.id}`)
+    // Al cambiar de tipo de negocio se usan las funciones de ese modo (inventario, citas, variantes…);
+    // solo se conservan los nombres de campos personalizados
+    const saved: string[] | undefined = ctx.business.features?.custom_field_labels
+    const old: string[] = modeDefaults(ctx.business).customFields
+    const own = saved && saved.some((l) => !old.includes(l))   // el usuario escribió los suyos
+    const keep = own ? { custom_field_labels: saved } : {}
+    await ctx.db((tx) => tx`update public.businesses set mode = ${m}, features = ${JSON.stringify(keep)}::text::jsonb where id = ${ctx.business.id}`)
     if (m === 'service') await ctx.db((tx) => tx`update public.booking_settings set online_enabled = true where business_id = ${ctx.business.id}`)
   })
 }

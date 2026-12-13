@@ -260,12 +260,12 @@ export async function loadWebOrders(ctx: Ctx, f: string) {
   const rows = await ctx.db((tx) => tx`select id, folio, customer_name, order_type, address, items, total, status, reject_reason, created_at
     from public.order_requests where business_id = ${b.id}
       and (${f} = 'all' or status = ${f} or (${f} = 'done' and status in ('completed','rejected','cancelled')))
-    order by created_at desc limit 200`)
+    order by created_at desc limit 300`)
   const [{ n }] = await ctx.db((tx) => tx`select count(*)::int n from public.order_requests where business_id = ${b.id} and status = 'pending'`)
   return {
     f, pending: n as number, service: b.mode === 'service',
     rows: rows.map((r) => ({ id: r.id as string, folio: r.folio as number, name: r.customer_name as string, type: r.order_type as string, address: r.address as string | null, items: r.items, total: r.total as string,
-      status: r.status as string, reason: r.reject_reason as string | null, at: fmtDateTime(r.created_at) })),
+      status: r.status as string, reason: r.reject_reason as string | null, at: fmtDateTime(r.created_at), iso: (r.created_at as Date).toISOString() })),
   }
 }
 
