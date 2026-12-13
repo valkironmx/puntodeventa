@@ -181,6 +181,67 @@ export function ticketBytes(s: TicketSettings, sale: TicketSale, o: EscOpts): Ui
   return new Uint8Array(p.b)
 }
 
+/**
+ * Imagen (RGBA) a blanco y negro para la impresora: los grises se hacen un poco más oscuros
+ * (el papel térmico aclara) y se reparten en puntos (Atkinson) para que logo y textos claros se vean.
+ */
+export function toMono(rgba: Uint8ClampedArray | number[], w: number, h: number): Uint8Array {
+  const g = new Float32Array(w * h)
+  for (let i = 0; i < w * h; i++) {
+    const a = rgba[i * 4 + 3] / 255
+    const lum = (0.299 * rgba[i * 4] + 0.587 * rgba[i * 4 + 1] + 0.114 * rgba[i * 4 + 2]) * a + 255 * (1 - a)
+    g[i] = lum >= 235 ? 255 : lum * 0.55
+  }
+  const out = new Uint8Array(w * h) // 1 = punto negro
+  const spread = [[1, 0], [2, 0], [-1, 1], [0, 1], [1, 1], [0, 2]]
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x
+      const old = g[i]
+      const v = old < 128 ? 0 : 255
+      out[i] = v === 0 ? 1 : 0
+      const err = (old - v) / 8
+      for (const [dx, dy] of spread) {
+        const nx = x + dx, ny = y + dy
+        if (nx >= 0 && nx < w && ny < h) g[ny * w + nx] += err
+      }
+    }
+  }
+  return out
+}
+
+/** Ticket como imagen (GS v 0 por franjas): sale igual a como se ve en pantalla */
+export function imageTicketBytes(mono: Uint8Array, w: number, h: number, o: { drawer?: boolean } = {}): Uint8Array {
+  const wBytes = Math.ceil(w / 8)
+  // Se quitan los renglones blancos del final
+  let last = h - 1
+  while (last > 0 && !mono.subarray(last * w, last * w + w).some(Boolean)) last--
+  const rows = last + 1
+  // ...y los del inicio (se deja un margen pequeño)
+  let first = 0
+  while (first < rows - 1 && !mono.subarray(first * w, first * w + w).some(Boolean)) first++
+  first = Math.max(0, first - 8)
+  const b: number[] = [ESC, 0x40]
+  if (o.drawer) b.push(ESC, 0x70, 0, 25, 250)
+  const BAND = 96 // franjas pequeñas: las impresoras portátiles tienen poca memoria
+  for (let y0 = first; y0 < rows; y0 += BAND) {
+    const n = Math.min(BAND, rows - y0)
+    b.push(GS, 0x76, 0x30, 0, wBytes & 0xff, wBytes >> 8, n & 0xff, n >> 8)
+    for (let y = y0; y < y0 + n; y++) {
+      for (let xb = 0; xb < wBytes; xb++) {
+        let byte = 0
+        for (let bit = 0; bit < 8; bit++) {
+          const x = xb * 8 + bit
+          if (x < w && mono[y * w + x]) byte |= 0x80 >> bit
+        }
+        b.push(byte)
+      }
+    }
+  }
+  b.push(ESC, 0x64, 4, GS, 0x56, 0x42, 0)
+  return new Uint8Array(b)
+}
+
 /** Hoja de prueba para revisar acentos y ancho */
 export function testBytes(width: number, ascii = false): Uint8Array {
   const w = width === 80 ? 48 : 32

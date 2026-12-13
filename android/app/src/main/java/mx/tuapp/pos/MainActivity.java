@@ -12,6 +12,10 @@ public class MainActivity extends BridgeActivity {
         // Impresoras térmicas Bluetooth (ESC/POS)
         registerPlugin(ThermalPrinterPlugin.class);
         super.onCreate(savedInstanceState);
+        // Mismo tamaño de letra en todos los teléfonos, aunque tengan la letra del sistema más grande
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().getSettings().setTextZoom(100);
+        }
         // El emulador de Android dibuja mal la app con aceleración gráfica (pantallas partidas al abrir menús o ventanas).
         // Solo ahí se dibuja por software; en teléfonos reales no cambia nada.
         if (isEmulator() && getBridge() != null && getBridge().getWebView() != null) {

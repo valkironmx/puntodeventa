@@ -8,8 +8,9 @@ import { SaleRow, SALE_FILTERS } from '@/components/panel/sale-row'
 import { ReturnSheet } from '@/components/panel/return-sheet'
 import { Pos } from '@/components/pos/pos'
 import { Ticket, type TicketSale } from '@/components/ticket/ticket'
-import { AppBar, DrawerProvider, Field, NotifCtx, ToastProvider, useAction, useToast } from '@/components/ui'
+import { AppBar, DrawerProvider, Field, NotifCtx, Sheet, ToastProvider, useAction, useToast } from '@/components/ui'
 import { exportJpg } from '@/lib/export-image'
+import { printNodeBt, savedPrinter } from '@/lib/printer'
 import { fmtDateTime, folio, initials, qtyLabel, storageUrl } from '@/lib/format'
 import { QUOTE_FILTERS } from '@/lib/quote-status'
 import * as V from '@/sections/views'
@@ -208,17 +209,17 @@ function Shell() {
             )}
           </div>
           <div className="dfoot m-dfoot">
-            <a href="/app/sync" className={`ditem ${route.path === '/app/sync' ? 'on' : ''}`} onClick={(e) => { e.preventDefault(); close(); go('/app/sync') }}><Icon name="refresh" size={18} /> Respaldo {bd(pending)}</a>
+            <a href="/app/sync" className={`ditem ${route.path === '/app/sync' ? 'on' : ''}`} onClick={(e) => { e.preventDefault(); close(); go('/app/sync') }}><Icon name="refresh" size={18} /> Respaldo{!s.online ? <span className="d-off">sin conexión</span> : null} {bd(pending)}</a>
             <button className="ditem" style={{ background: 'none', border: 0 }} onClick={() => { close(); void logout() }}><Icon name="logout" size={18} /> Salir</button>
           </div>
         </>
       )}>
-        {!s.online || pending || failed ? (
-          <button type="button" className={`m-strip ${failed ? 'bad' : !s.online ? 'off' : ''}`} onClick={() => go('/app/sync')}>
-            <Icon name={failed ? 'x' : 'refresh'} size={14} />
-            {failed ? `${failed} movimiento(s) no se pudieron subir · Revisar` : !s.online ? `Sin conexión · trabajando en el teléfono${pending ? ` · ${pending} por subir` : ''}` : s.syncing ? 'Subiendo…' : `${pending} por subir`}
+        {/* Solo se avisa en grande si algo no se pudo subir; sin conexión es una línea delgada arriba */}
+        {failed ? (
+          <button type="button" className="m-strip bad" onClick={() => go('/app/sync')}>
+            <Icon name="x" size={13} /> {failed} movimiento(s) no se pudieron subir · Revisar
           </button>
-        ) : null}
+        ) : !s.online ? <div className="m-off-line" aria-label="Sin conexión" /> : null}
         <div className="m-view" onScrollCapture={(e) => { const t = e.target as HTMLElement; if (t.classList?.contains('scroll')) scrollMemo.set(getRouteKey(), t.scrollTop) }}>
           <View key={rkey} path={route.path} query={route.query} />
         </div>
@@ -485,6 +486,8 @@ function VentaDetail({ id }: { id: string }) {
   const toast = useToast()
   const [pay, setPay] = useState(false)
   const [ret, setRet] = useState(false)
+  const [view, setView] = useState(false)
+  const [printing, setPrinting] = useState(false)
   const tk = useRef<HTMLDivElement>(null)
   const s = (snap.sales ?? []).find((x: any) => x.id === id)
   const pre = (snap.preorders ?? []).find((x: any) => x.id === id)
@@ -545,12 +548,34 @@ function VentaDetail({ id }: { id: string }) {
         <div className="sec">Historial de pagos</div>
         <div className="box"><PaymentHistory total={rec.total} payments={rec.payments ?? []} preorder={!!pre} /></div>
         {canReturn ? <button className="btn ghost rt-btn" onClick={() => setRet(true)}><Icon name="undo" size={18} /> Devolución o cambio</button> : null}
-        {s ? <button className="btn ghost sm" onClick={() => tk.current && exportJpg(tk.current, `ticket-${folio('V', rec.folio)}.jpg`, true).catch(() => toast('No se pudo generar la imagen', true))}><Icon name="download" size={16} /> Ticket JPG</button> : null}
+        {s ? (
+          <button className="btn ghost" onClick={() => setView(true)}><Icon name="receipt" size={18} /> Ver ticket</button>
+        ) : null}
         <div style={{ position: 'absolute', left: -9999, top: 0 }}>
           <div ref={tk} className="tk-export"><Ticket s={snap.ticket.settings} sale={ticketSale} business={{ name: snap.business.name, logo: storageUrl(snap.business.logo) }} qrUrl={snap.ticket.qrUrl} qrLabel={snap.ticket.qrLabel} taxRate={snap.ticket.taxRate} cashier={snap.user.name} device={snap.device} /></div>
         </div>
       </div>
       {pay ? <PaymentSheet saleId={rec.id} balance={rec.balance} onClose={() => setPay(false)} /> : null}
+      {view && s ? (
+        <Sheet title={`Ticket ${folio('V', rec.folio)}`} onClose={() => setView(false)} footer={
+          <div className="rowbtn">
+            {savedPrinter() ? (
+              <button className="btn" disabled={printing} onClick={async () => {
+                setPrinting(true)
+                try { await printNodeBt(tk.current?.querySelector<HTMLElement>('.tk')); toast('Ticket enviado a la impresora') } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo imprimir', true) }
+                setPrinting(false)
+              }}><Icon name="printer" size={17} /> {printing ? 'Imprimiendo…' : 'Reimprimir ticket'}</button>
+            ) : (
+              <button className="btn" onClick={() => go('/app/impresora')}><Icon name="printer" size={17} /> Elegir impresora</button>
+            )}
+            <button className="btn ghost" onClick={() => tk.current && exportJpg(tk.current, `ticket-${folio('V', rec.folio)}.jpg`, true).catch(() => toast('No se pudo generar la imagen', true))}><Icon name="download" size={17} /> JPG</button>
+          </div>
+        }>
+          <div className="tk-view">
+            <Ticket s={snap.ticket.settings} sale={ticketSale} business={{ name: snap.business.name, logo: storageUrl(snap.business.logo) }} qrUrl={snap.ticket.qrUrl} qrLabel={snap.ticket.qrLabel} taxRate={snap.ticket.taxRate} cashier={snap.user.name} device={snap.device} />
+          </div>
+        </Sheet>
+      ) : null}
       {ret && s ? (
         <ReturnSheet saleId={s.id} refundable={String(Math.max(0, Number(s.paid) - Number(s.returned ?? 0)))} products={snap.pos?.products ?? []} rate={Number(snap.pos?.rate ?? 16)}
           items={retItems} onClose={() => setRet(false)} />

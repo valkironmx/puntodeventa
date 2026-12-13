@@ -29,3 +29,19 @@ describe('escpos', () => {
     expect(txt).toContain('$73.00')
   })
 })
+
+describe('ticket como imagen', () => {
+  it('pasa a blanco y negro y arma franjas GS v 0', async () => {
+    const { toMono, imageTicketBytes } = await import('./escpos')
+    const w = 16, h = 200
+    const px = new Uint8ClampedArray(w * h * 4).fill(255)
+    for (let x = 0; x < 8; x++) for (let y = 0; y < 100; y++) { const i = (y * w + x) * 4; px[i] = px[i + 1] = px[i + 2] = 0 }
+    const m = toMono(px, w, h)
+    expect(m[0]).toBe(1); expect(m[8]).toBe(0); expect(m[150 * w]).toBe(0)
+    const b = imageTicketBytes(m, w, h)
+    // reinicio, franja 1 de 96 renglones, franja 2 de 4 (se quitan los blancos del final)
+    expect([...b.slice(0, 10)]).toEqual([0x1b, 0x40, 0x1d, 0x76, 0x30, 0, 2, 0, 96, 0])
+    expect(b[2 + 8]).toBe(0xff)
+    expect(b.length).toBe(2 + 8 + 96 * 2 + 8 + 4 * 2 + 7)
+  })
+})

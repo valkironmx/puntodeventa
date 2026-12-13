@@ -196,12 +196,12 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
     if (p.sale_unit !== 'pieza' && qty === 1 && !qtyFor) return setQtyFor({ p, option_ids: chosen.map((o) => o.id), opts: chosen.map((o) => o.label), unit })
     push({ key: `${p.id}|${chosen.map((o) => o.id).join(',')}`, product_id: p.id, option_ids: chosen.map((o) => o.id), title: p.name, unit, qty, saleUnit: p.sale_unit, mode: p.tax_mode, opts: chosen.map((o) => o.label), notes: '' })
   }
-  // Un toque agrega el producto. Si tiene opciones, entra con la primera de cada grupo de tamaño/variante
-  // (sin extras); se cambian desde la cuenta. Los productos por kilo/metro entran con 1 y se ajusta la cantidad ahí.
+  // Un toque agrega el producto. Si tiene variantes u opciones, cada toque pregunta cuál y cuántas.
+  // Los productos por kilo/metro piden la cantidad.
   const tap = (p: PubProduct) => {
     if (p.sold_out) return toast(`${p.name} está agotado`, true)
-    const chosen = defaultOptions(p)
-    if (p.groups.length && p.groups.some((g) => isSingle(g)) && chosen.length === 0) return setOptFor(p) // todas las opciones agotadas
+    if (p.groups.length) return setOptFor(p)
+    const chosen: PubOption[] = []
     const unit = toCents(p.sale_price ?? p.price) + chosen.reduce((a, o) => a + toCents(o.price_delta), 0)
     push({ key: `${p.id}|${chosen.map((o) => o.id).join(',')}`, product_id: p.id, option_ids: chosen.map((o) => o.id), title: p.name, unit, qty: 1, saleUnit: p.sale_unit, mode: p.tax_mode, opts: chosen.map((o) => o.label), notes: '' })
   }
@@ -236,7 +236,11 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
   const printNow = async (sale: TicketSale, folioN: number) => {
     try {
       const st = ticket.settings as TicketSettings & { open_cash_drawer?: boolean }
-      await printTicketBt(st, { ...sale, folio: folioN }, { business: ticket.business, cashier, device, qrUrl: ticket.qrUrl, qrLabel: ticket.qrLabel, taxRate: ticket.taxRate, drawer: !!st.open_cash_drawer && sale.payments.some((p) => p.method === 'cash') })
+      // Se espera a que el ticket quede dibujado (al cobrar se imprime en cuanto aparece)
+      let node: HTMLElement | null = null
+      for (let i = 0; i < 40 && !node; i++) { node = tkRef.current?.querySelector<HTMLElement>('.tk') ?? null; if (!node) await new Promise((r) => setTimeout(r, 50)) }
+      if (node) await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      await printTicketBt(st, { ...sale, folio: folioN }, { business: ticket.business, cashier, device, qrUrl: ticket.qrUrl, qrLabel: ticket.qrLabel, taxRate: ticket.taxRate, drawer: !!st.open_cash_drawer && sale.payments.some((p) => p.method === 'cash') }, node)
     } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo imprimir', true) }
   }
   const newSale = () => { setHold(false); setDone(null); setQuoteDone(null); setLines([]); setForm({}); setDisc({ type: 'pct', value: '' }); setPaying(false); setPreorder(false); setQuote(false); if (appointment) router.replace('/app/pos'); router.refresh() }
@@ -365,7 +369,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
           </div>
         </Sheet>
       ) : null}
-      {optFor ? <OptionSheet p={optFor} onClose={() => setOptFor(null)} onPick={(chosen) => { const p = optFor; setOptFor(null); addProduct(p, chosen) }} /> : null}
+      {optFor ? <OptionSheet p={optFor} onClose={() => setOptFor(null)} onPick={(chosen, qty) => { const p = optFor; setOptFor(null); addProduct(p, chosen, qty ?? 1) }} /> : null}
       {qtyFor ? <QtySheet info={qtyFor} onClose={() => setQtyFor(null)} onOk={(qty) => {
         const { p, option_ids, opts, unit } = qtyFor
         push({ key: `${p.id}|${option_ids.join(',')}`, product_id: p.id, option_ids, title: p.name, unit, qty, saleUnit: p.sale_unit, mode: p.tax_mode, opts, notes: '' })
@@ -482,8 +486,11 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
   )
 }
 
-export function OptionSheet({ p, onClose, onPick, initial, ok = 'Agregar', front }: { p: PubProduct; onClose: () => void; onPick: (chosen: PubOption[]) => void; initial?: string[]; ok?: string; front?: boolean }) {
+export function OptionSheet({ p, onClose, onPick, initial, ok = 'Agregar', front }: { p: PubProduct; onClose: () => void; onPick: (chosen: PubOption[], qty?: number) => void; initial?: string[]; ok?: string; front?: boolean }) {
   const single = isSingle
+  // Al agregar (no al cambiar una partida) también se elige cuántas piezas
+  const askQty = !initial && p.sale_unit === 'pieza'
+  const [qty, setQty] = useState(1)
   const [sel, setSel] = useState<Record<string, string[]>>(() => {
     const s: Record<string, string[]> = {}
     if (initial) { for (const g of p.groups) s[g.id] = g.options.filter((o) => initial.includes(o.id)).map((o) => o.id); return s }
@@ -510,7 +517,17 @@ export function OptionSheet({ p, onClose, onPick, initial, ok = 'Agregar', front
           </div>
         </div>
       ))}
-      <button className="btn" style={{ marginTop: 18 }} onClick={() => onPick(chosen)}>{ok} · {centsMoney(unit, true)}</button>
+      {askQty ? (
+        <div className="opt-qty">
+          <span>Cantidad</span>
+          <div className="stepper">
+            <button type="button" aria-label="Menos" disabled={qty <= 1} onClick={() => setQty((q) => Math.max(1, q - 1))}>−</button>
+            <b>{qty}</b>
+            <button type="button" aria-label="Más" onClick={() => setQty((q) => Math.min(999, q + 1))}>+</button>
+          </div>
+        </div>
+      ) : null}
+      <button className="btn" style={{ marginTop: 18 }} disabled={p.groups.some((g) => isSingle(g) && g.options.some((o) => !optOut(p, o)) && !sel[g.id]?.length)} onClick={() => onPick(chosen, askQty ? qty : undefined)}>{ok}{askQty && qty > 1 ? ` ${qty}` : ''} · {centsMoney(unit * (askQty ? qty : 1), true)}</button>
     </Sheet>
   )
 }

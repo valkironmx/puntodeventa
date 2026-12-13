@@ -10,6 +10,7 @@ import { Icon } from '@/components/icons'
 import { METHOD, Ticket, type TicketSettings } from '@/components/ticket/ticket'
 import { Field, Seg, Sheet, useAction, useToast } from '@/components/ui'
 import { exportJpg } from '@/lib/export-image'
+import { printNodeBt } from '@/lib/printer'
 import { fmtDateTime, folio, qtyLabel } from '@/lib/format'
 import { money } from '@/lib/money'
 
@@ -25,6 +26,8 @@ export function SaleDetail({ sale, items, payments, ticket, canCancel, device, o
   const [pay, setPay] = useState(false)
   const [edit, setEdit] = useState(false)
   const [ret, setRet] = useState(false)
+  const [view, setView] = useState(false)
+  const [printing, setPrinting] = useState(false)
   const tkRef = useRef<HTMLDivElement>(null)
   const { run, busy } = useAction()
   const toast = useToast()
@@ -87,10 +90,7 @@ export function SaleDetail({ sale, items, payments, ticket, canCancel, device, o
         {canReturn && !cancelled && left ? (
           <button className="btn ghost rt-btn" onClick={() => setRet(true)}><Icon name="undo" size={17} /> Devolución o cambio</button>
         ) : null}
-        <div className="rowbtn">
-          <button className="btn ghost sm" onClick={() => tkRef.current && exportJpg(tkRef.current, `ticket-${folio('V', sale.folio)}.jpg`).catch(() => toast('No se pudo generar la imagen', true))}><Icon name="download" size={16} /> Descargar JPG</button>
-          <button className="btn ghost sm" onClick={() => window.print()}><Icon name="printer" size={16} /> Imprimir</button>
-        </div>
+        <button className="btn ghost" onClick={() => setView(true)}><Icon name="receipt" size={17} /> Ver ticket</button>
         {canCancel && !cancelled && !returns.length ? (
           <div className="danger"><button className="del" disabled={busy} onClick={() => confirm('¿Cancelar esta venta? Se regresan las existencias al inventario.') && run(cancelSaleAction(sale.id), 'Venta cancelada')}><Icon name="x" size={15} /> Cancelar venta</button></div>
         ) : null}
@@ -107,6 +107,21 @@ export function SaleDetail({ sale, items, payments, ticket, canCancel, device, o
           </div>
         </div>
       </div>
+      {view ? (
+        <Sheet title={`Ticket ${folio('V', sale.folio)}`} onClose={() => setView(false)} footer={
+          <div className="rowbtn">
+            <button className="btn" disabled={printing} onClick={async () => {
+              setPrinting(true)
+              try { if (await printNodeBt(tkRef.current?.querySelector<HTMLElement>('.tk'))) toast('Ticket enviado a la impresora'); else window.print() }
+              catch (e) { toast(e instanceof Error ? e.message : 'No se pudo imprimir', true) }
+              setPrinting(false)
+            }}><Icon name="printer" size={17} /> {printing ? 'Imprimiendo…' : 'Reimprimir ticket'}</button>
+            <button className="btn ghost" onClick={() => tkRef.current && exportJpg(tkRef.current, `ticket-${folio('V', sale.folio)}.jpg`, true).catch(() => toast('No se pudo generar la imagen', true))}><Icon name="download" size={17} /> JPG</button>
+          </div>
+        }>
+          <div className="tk-view" dangerouslySetInnerHTML={{ __html: tkRef.current?.innerHTML ?? '' }} />
+        </Sheet>
+      ) : null}
       {edit ? <EditPreorder sale={sale} orderTypes={orderTypes} suggestions={fieldSuggestions} onClose={() => setEdit(false)} /> : null}
       {ret ? <ReturnSheet saleId={sale.id} products={products} rate={rate ?? ticket.taxRate} refundable={String(Math.max(0, Number(sale.paid) - returned))} onClose={() => setRet(false)}
         items={items.filter((i) => i.id).map((i) => ({ id: i.id as string, title: i.title, qty: i.qty, returned: i.returned ?? '0', line_total: i.line_total, sale_unit: i.sale_unit, opts: i.opts }))} /> : null}
