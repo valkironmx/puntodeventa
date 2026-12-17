@@ -14,6 +14,7 @@ import { AppBar, DrawerProvider, Field, FilterMenu, NotifCtx, Sheet, ToastProvid
 import { exportJpg } from '@/lib/export-image'
 import { printNodeBt, savedPrinter } from '@/lib/printer'
 import { fmtDateTime, folio, initials, qtyLabel, storageUrl } from '@/lib/format'
+import { matches } from '@/lib/search'
 import { QUOTE_FILTERS } from '@/lib/quote-status'
 import * as V from '@/sections/views'
 import { money } from '@/lib/money'
@@ -157,13 +158,9 @@ function Shell() {
   const bd = (n: number) => (n ? <span className="bd">{n}</span> : null)
   const logo = storageUrl(snap.business.logo)
   // Pantallas principales: muestran el menú; las demás, "Regresar"
-  const isTab = ['/', '/app', '/app/pos', '/app/pedidos', '/app/ventas', '/app/cotizaciones', '/app/corte', '/app/citas', '/app/catalogo', '/app/categorias', '/app/promociones', '/app/personalizar', '/app/qr', '/app/ticket', '/app/impresora', '/app/empleados', '/app/ajustes', '/app/cuenta', '/app/sync'].includes(route.path)
-  // Al volver a una pantalla, regresa a la altura donde se quedó
+  // Solo las pantallas principales van sin "Regresar"; las secciones del negocio (catálogo, empleados, ticket…) muestran menú y regresar
+  const isTab = ['/', '/app', '/app/pos', '/app/pedidos', '/app/ventas', '/app/cotizaciones', '/app/corte', '/app/citas'].includes(route.path)
   const rkey = getRouteKey()
-  useEffect(() => {
-    const y = scrollMemo.get(rkey)
-    if (y) requestAnimationFrame(() => { const el = document.querySelector('.m-view .scroll'); if (el) el.scrollTop = y })
-  }, [rkey])
   const accent = snap.business.accent
   useEffect(() => applyTheme(accent), [accent])
   return (
@@ -192,7 +189,7 @@ function Shell() {
                 {item(close, '/app/pos', 'pos', 'Vender')}
                 {item(close, '/app/pedidos', 'bag', 'Pedidos', bd(orders))}
                 {item(close, '/app/ventas', 'receipt', 'Ventas')}
-                {item(close, '/app/cotizaciones', 'doc', 'Cotizar')}
+                {item(close, '/app/cotizaciones', 'doc', 'Cotizaciones')}
                 {item(close, '/app/corte', 'cash', 'Caja')}
                 {snap.booking ? item(close, '/app/citas', 'calendar', 'Citas', bd(appts)) : null}
                 <button type="button" className="ditem d-more" onClick={more} title="Más opciones"><Icon name="menu" size={19} /> Más</button>
@@ -225,7 +222,7 @@ function Shell() {
             <Icon name="x" size={13} /> {failed} movimiento(s) no se pudieron subir · Revisar
           </button>
         ) : null}
-        <div className="m-view" onScrollCapture={(e) => { const t = e.target as HTMLElement; if (t.classList?.contains('scroll')) scrollMemo.set(getRouteKey(), t.scrollTop) }}>
+        <div className="m-view">
           <View key={rkey} path={route.path} query={route.query} />
         </div>
       </DrawerProvider>
@@ -234,7 +231,6 @@ function Shell() {
   )
 }
 
-const scrollMemo = new Map<string, number>()
 
 /** "Más": todo lo que no es vender, en una sola lista. */
 function MoreView() {
@@ -439,10 +435,9 @@ function VentasView({ filter: raw }: { filter: string }) {
   const filter = F.some(([k]) => k === raw) ? raw : 'hoy'
   const today = new Date().toDateString()
   const term = q.trim().toLowerCase()
-  // "V-0012", "12" o "0012" buscan el folio; cualquier otro texto, el nombre del cliente
-  const num = /^(v-?)?0*(\d{1,7})$/i.exec(term)?.[2]
+  // Folio, importe o cualquier dato: cliente, teléfono, notas, productos del ticket o quién cobró
   const rows = term
-    ? all.filter((s) => (num && String(s.folio) === num) || (s.customer ?? '').toLowerCase().includes(term))
+    ? all.filter((s) => matches(term, { folio: s.folio, total: s.total, texts: [s.customer, s.phone, s.notes, s.table, s.cashier, (s.items ?? []).map((i: any) => [i.title, i.opts, i.notes])] }))
     : all.filter((s) => filter === 'todas' || (filter === 'hoy' && new Date(s.date).toDateString() === today) || (filter === 'saldo' && Number(s.balance) > 0 && s.status !== 'cancelled')
       || (filter === 'devoluciones' && s.returns > 0) || (filter === 'subir' && s.pending))
   const live = rows.filter((s) => s.status !== 'cancelled')
@@ -457,7 +452,7 @@ function VentasView({ filter: raw }: { filter: string }) {
             items={F.map(([k, l]) => ({ key: k, label: l, on: filter === k && !term, onClick: () => go(`/app/ventas?f=${k}`, true) }))} />
           <label className="search">
             <Icon name="search" size={18} />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar folio o cliente" aria-label="Buscar ticket por folio o cliente" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} type="search" placeholder="Folio, cliente, producto…" aria-label="Buscar venta por folio, cliente, producto, teléfono o importe" />
             {q ? <button type="button" className="ibtn sm" style={{ border: 0, boxShadow: 'none', background: 'none' }} aria-label="Limpiar búsqueda" onClick={() => setQ('')}><Icon name="x" size={14} /></button> : null}
           </label>
         </div>

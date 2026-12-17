@@ -441,7 +441,7 @@ export function saleTotals(items: { product_id: string | null; unit_price?: stri
     return parts.filter(([q]) => q > 0).map(([q, u]) => {
       const c = calcLine(u, q, mode, rate)
       const list = u === 0 ? (listCents ?? unit) : listCents
-      return { c, item: { deal: !!it.deal_id || u === 0 && free > 0, title: it.title ?? p?.name ?? 'Producto', qty: String(q), unit_price: money(u), list_price: list != null && list !== u ? money(list) : null, line_total: money(c.total), sale_unit: p?.sale_unit ?? 'pieza', opts, notes: it.notes || null } }
+      return { c, item: { deal: !!it.deal_id || u === 0 && free > 0, title: it.title ?? p?.name ?? 'Producto', qty: String(q), unit_price: money(u), list_price: list != null && list !== u ? money(list) : null, line_total: money(c.total), sale_unit: p?.sale_unit ?? 'pieza', tax_mode: mode, opts, notes: it.notes || null } }
     })
   })
   const doc = sumLines(lines.map((l) => l.c))

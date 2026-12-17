@@ -54,7 +54,7 @@ export function OrderList({ rows, filter, service }: { rows: Row[]; filter: stri
             { key: 'all', label: 'Todos', on: f === 'all', onClick: () => setF('all') },
             { key: 'fecha', label: f === 'fecha' && day ? `Recibidos el ${chipDate(day)}` : 'Elegir una fecha…', on: f === 'fecha', onClick: openCal },
           ]} />
-        <input ref={dateRef} type="date" className="pk-date-in" value={day} tabIndex={-1} aria-hidden
+        <input ref={dateRef} type="date" data-noguard className="pk-date-in" value={day} tabIndex={-1} aria-hidden
           onChange={(e) => { if (e.target.value) { setDay(e.target.value); setF('fecha') } }} />
         {f === 'fecha' && day ? <button type="button" className="fbtn" onClick={() => { setF('pending'); setDay('') }} aria-label="Quitar fecha"><Icon name="x" size={16} /> Quitar fecha</button> : null}
       </div>

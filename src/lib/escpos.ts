@@ -150,7 +150,8 @@ export function ticketBytes(s: TicketSettings, sale: TicketSale, o: EscOpts): Ui
     if (it.notes) for (const l of wrap(it.notes, w - 2)) p.line(`  ${l}`)
   }
   hr()
-  if (s.show_tax_breakdown) {
+  // Si la venta llevó "+IVA", el desglose se imprime aunque esté apagado en el diseño
+  if (s.show_tax_breakdown || sale.items.some((i) => i.tax_mode === 'plus')) {
     for (const l of row('Subtotal', fmt(sale.subtotal), w)) p.line(l)
     for (const l of row(`IVA ${o.taxRate}%`, fmt(sale.tax), w)) p.line(l)
     if (promo > 0.004) for (const l of row('Ahorro en promociones', fmt(-promo), w)) p.line(l)

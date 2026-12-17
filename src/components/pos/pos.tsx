@@ -142,6 +142,10 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
     return { key: `deal|${d.id}`, product_id: null, deal_id: d.id, components, option_ids: [], title: d.name, unit: toCents(d.price), list: real, qty: 1, saleUnit: 'pieza', mode: globalMode, opts, notes: '' }
   }
   const extraDisc = gross.total - doc.total
+  // Vista de productos: cuadrícula con foto o lista con foto chica (se recuerda en este dispositivo)
+  const [view, setViewState] = useState<'grid' | 'list'>('grid')
+  useEffect(() => { try { if (localStorage.getItem('pos-view') === 'list') setViewState('list') } catch { /* sin almacenamiento */ } }, [])
+  const setView = (v: 'grid' | 'list') => { setViewState(v); try { localStorage.setItem('pos-view', v) } catch { /* sin almacenamiento */ } }
   const dirty = lines.length > 0 && !done && !quoteDone
   const [confirmLeave, setConfirmLeave] = useState<{ kind?: 'sale' | 'pre' | 'quote'; href?: string } | null>(null)
   const clearAll = () => { setPlusTax(false); setLines([]); setDisc({ type: 'pct', value: '' }); setPaying(false); setForm({}) }
@@ -322,7 +326,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
 
   return (
     <>
-      <AppBar net right={<CashierBadge device={device} cashier={cashier} />}>
+      <AppBar net right={<button type="button" className="ibtn view-tg" onClick={() => setView(view === 'grid' ? 'list' : 'grid')} aria-label={view === 'grid' ? 'Ver como lista' : 'Ver como cuadrícula'} title={view === 'grid' ? 'Ver como lista' : 'Ver como cuadrícula'}><Icon name={view === 'grid' ? 'list' : 'grid'} /></button>}>
         {modeSeg ?? <div className="ttl pos-ttl">{appointment ? <>Cobrar <span>cita</span></> : <>Punto de <span>venta</span></>}</div>}
       </AppBar>
       <div className="pos-srow">
@@ -364,7 +368,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
         </div>
       ) : null}
       <div className="scroll">
-        <div className="tiles gtiles pad">
+        <div className={`tiles gtiles pad ${view === 'list' ? 'as-list' : ''}`}>
           {(cat === 'all' || cat === 'promos') && !quote ? liveCombos.filter((d) => d.name.toLowerCase().includes(q.toLowerCase())).map((d) => {
             const l = comboLine(d)
             if (!l) return null
@@ -457,7 +461,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
               balance: preorder ? fromCents(toCents(r.total) - paid) : null,
               preorder: preorder ? { customer: p.name, phone: p.phone, deliveryAt: p.deliveryAt, notes: p.notes, fields: p.fields } : null,
               items: effLines.map((l) => ({ title: l.title, qty: l.qty, unit_price: fromCents(l.unit), list_price: l.list !== undefined ? fromCents(l.list) : null, deal: !!l.deal_id || !!l.promo,
-                line_total: fromCents(calcLine(l.unit, l.qty, l.mode, rate).total), sale_unit: l.saleUnit, opts: l.opts, notes: l.notes })),
+                line_total: fromCents(calcLine(l.unit, l.qty, l.mode, rate).total), sale_unit: l.saleUnit, tax_mode: preorder && plusTax && l.mode === 'included' ? 'plus' : l.mode, opts: l.opts, notes: l.notes })),
             }
             setDone({ r, sale })
             // Impresora Bluetooth del teléfono: el ticket sale en cuanto se registra la venta
@@ -1180,7 +1184,7 @@ function TaxToggle({ on, onChange, rate }: { on: boolean; onChange: (v: boolean)
   if (!rate) return null
   return (
     <div className={`tax-tg ${on ? 'on' : ''}`}>
-      <div><b>{on ? 'Precio + IVA' : 'Precios con IVA incluido'}</b><small>{on ? `Se suma el ${rate}% a cada precio` : 'Actívalo para sumar el IVA a los precios'}</small></div>
+      <div><b>Precio + IVA</b><small>{on ? `Se suma el ${rate}% a cada precio` : 'Apagado: los precios ya incluyen IVA. Actívalo para sumarlo.'}</small></div>
       <Sw on={on} onChange={onChange} label="Precio + IVA" />
     </div>
   )
@@ -1251,29 +1255,6 @@ function ConfirmLeave({ title, text, ok, onOk, onCancel }: { title: string; text
           <button type="button" className="btn red" onClick={onOk}>{ok}</button>
         </div>
       </div>
-    </div>
-  )
-}
-
-function CashierBadge({ device, cashier }: { device: string; cashier: string }) {
-  const [open, setOpen] = useState(false)
-  useEffect(() => {
-    if (!open) return
-    const close = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest('.cash-who')) setOpen(false) }
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
-    document.addEventListener('click', close); window.addEventListener('keydown', esc)
-    return () => { document.removeEventListener('click', close); window.removeEventListener('keydown', esc) }
-  }, [open])
-  return (
-    <div className="cash-who">
-      <button type="button" className="ibtn" aria-label={`Caja: ${device}. Atiende: ${cashier || 'sin nombre'}`} aria-expanded={open} onClick={() => setOpen((o) => !o)}><Icon name="smile" /></button>
-      {open ? (
-        <div className="cash-pop" role="dialog" aria-label="Caja actual">
-          <span className="cash-pop-ic"><Icon name="smile" size={22} /></span>
-          <div><small>Atiende</small><b>{cashier || 'Sin nombre'}</b></div>
-          <div><small>Caja</small><b>{device}</b></div>
-        </div>
-      ) : null}
     </div>
   )
 }

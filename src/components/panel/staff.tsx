@@ -18,6 +18,8 @@ export function Staff({ staff, canEdit, cashDevice }: { staff: S[]; canEdit: boo
   const [edit, setEdit] = useState<S | null>(null)
   const [f, setF] = useState({ name: '', email: '', role: 'cashier', pin: '' })
   const [pin, setPin] = useState('')
+  const [ed, setEd] = useState({ name: '', role: 'cashier', active: true })
+  const open = (m: S) => { setEdit(m); setPin(''); setEd({ name: m.name, role: m.role, active: m.active }) }
   const [link, setLink] = useState<string | null>(null)
   const { run, busy } = useAction()
   const toast = useToast()
@@ -26,13 +28,14 @@ export function Staff({ staff, canEdit, cashDevice }: { staff: S[]; canEdit: boo
     <>
       <div className="box">
         {staff.map((m) => (
-          <div className="emp" key={m.id} style={m.active ? undefined : { opacity: 0.5 }}>
+          <div className={`emp ${canEdit ? 'tap' : ''}`} key={m.id} style={m.active ? undefined : { opacity: 0.5 }} onClick={canEdit ? () => open(m) : undefined} role={canEdit ? 'button' : undefined} tabIndex={canEdit ? 0 : undefined}
+            onKeyDown={canEdit ? (e) => { if (e.key === 'Enter') open(m) } : undefined}>
             <div className="av"><Icon name="user" size={19} /></div>
             <div style={{ minWidth: 0, flex: 1 }}>
               <div className="nm"><b>{m.name}</b><span className={`st ${ROLE_CLASS[m.role]}`}>{ROLE_LABEL[m.role]}</span></div><small>{m.email}{m.active ? '' : ' · desactivado'}{m.hasPin ? ' · con PIN' : ''}</small>
-              {m.invite ? <button onClick={() => copy(m.invite!)} style={{ border: 0, background: 'none', padding: 0, cursor: 'pointer' }} className="lk">Invitación pendiente · copiar enlace</button> : null}
+              {m.invite ? <button onClick={(e) => { e.stopPropagation(); copy(m.invite!) }} style={{ border: 0, background: 'none', padding: 0, cursor: 'pointer' }} className="lk">Invitación pendiente · copiar enlace</button> : null}
             </div>
-            {canEdit ? <button className="ibtn sm" onClick={() => { setEdit(m); setPin('') }} aria-label={`Editar ${m.name}`}><Icon name="edit" size={15} /></button> : null}
+            {canEdit ? <span className="ibtn sm" aria-hidden><Icon name="edit" size={15} /></span> : null}
           </div>
         ))}
       </div>
@@ -81,16 +84,28 @@ export function Staff({ staff, canEdit, cashDevice }: { staff: S[]; canEdit: boo
         </Sheet>
       ) : null}
       {edit ? (
-        <Sheet title={edit.name} onClose={() => setEdit(null)} top={220}>
-          {edit.role === 'owner' ? <p className="mut">El dueño siempre tiene acceso completo.</p> : (
+        <Sheet title="Editar empleado" onClose={() => setEdit(null)} top={90}
+          footer={<button className="btn" disabled={busy || ed.name.trim().length < 2 || (pin.length > 0 && pin.length !== 4)} onClick={async () => {
+            const changes = { id: edit.id,
+              ...(ed.name.trim() !== edit.name ? { name: ed.name.trim() } : {}),
+              ...(edit.role !== 'owner' && ed.role !== edit.role ? { role: ed.role } : {}),
+              ...(edit.role !== 'owner' && ed.active !== edit.active ? { active: ed.active } : {}),
+              ...(pin.length === 4 ? { pin } : {}) }
+            if (Object.keys(changes).length === 1) { setEdit(null); return }
+            if (await run(updateEmployeeAction(changes), 'Empleado actualizado')) setEdit(null)
+          }}><Icon name="check" /> Guardar cambios</button>}>
+          <Field label="Nombre"><input className="inp" value={ed.name} maxLength={60} onChange={(e) => setEd({ ...ed, name: e.target.value })} /></Field>
+          <Field label="Correo" hint="Es con el que entra a la app. Para cambiarlo, da de alta el nuevo correo y desactiva este."><input className="inp" value={edit.email} readOnly disabled /></Field>
+          {edit.role === 'owner' ? <p className="mut" style={{ marginTop: 0 }}>El dueño siempre tiene acceso completo.</p> : (
             <>
-              <Field label="Rol"><Seg value={edit.role} options={[['cashier', 'Cajero'], ['admin', 'Administrador']]} onChange={async (v) => { if (await run(updateEmployeeAction({ id: edit.id, role: v }), 'Rol actualizado')) setEdit({ ...edit, role: v }) }} /></Field>
+              <Field label="Rol"><Seg value={ed.role} options={[['cashier', 'Cajero'], ['admin', 'Administrador']]} onChange={(v) => setEd({ ...ed, role: v })} /></Field>
               <div className="swrow" style={{ marginBottom: 14 }}><div><b>Activo</b><small>Desactivado no puede entrar ni cobrar.</small></div>
-                <Sw on={edit.active} label="Activo" onChange={async (v) => { if (await run(updateEmployeeAction({ id: edit.id, active: v }), v ? 'Activado' : 'Desactivado')) setEdit({ ...edit, active: v }) }} /></div>
+                <Sw on={ed.active} label="Activo" onChange={(v) => setEd({ ...ed, active: v })} /></div>
             </>
           )}
-          <Field label="Nuevo PIN (4 dígitos)"><input className="inp" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} /></Field>
-          <button className="btn" disabled={busy || pin.length !== 4} onClick={async () => { if (await run(updateEmployeeAction({ id: edit.id, pin }), 'PIN actualizado')) setEdit(null) }}>Guardar PIN</button>
+          <Field label={edit.hasPin ? 'Cambiar PIN (4 dígitos)' : 'PIN (4 dígitos)'} hint={edit.hasPin ? 'Déjalo vacío para conservar el PIN actual. Úsalo si se le olvidó.' : 'Para turnarse rápido en una caja compartida.'}>
+            <input className="inp" inputMode="numeric" autoComplete="off" placeholder="••••" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} />
+          </Field>
         </Sheet>
       ) : null}
     </>

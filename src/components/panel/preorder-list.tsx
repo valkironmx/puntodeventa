@@ -82,7 +82,7 @@ export function PreorderList({ rows, filter, canManage }: { rows: PreorderRow[];
           { key: 'todos', label: 'Todos', on: f === 'todos', onClick: () => setF('todos') },
           { key: 'fecha', label: f === 'fecha' && day ? `Fecha: ${chipDate(day)}` : 'Elegir una fecha…', on: f === 'fecha', onClick: openCal },
         ]} />
-        <input ref={dateRef} type="date" className="pk-date-in" value={day} tabIndex={-1} aria-hidden
+        <input ref={dateRef} type="date" data-noguard className="pk-date-in" value={day} tabIndex={-1} aria-hidden
           onChange={(e) => { if (e.target.value) { setDay(e.target.value); setF('fecha') } }} />
         {f === 'fecha' && day ? <button type="button" className="fbtn" onClick={() => { setF('hoy'); setDay('') }} aria-label="Quitar fecha"><Icon name="x" size={16} /> Quitar fecha</button> : null}
       </div>

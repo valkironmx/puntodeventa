@@ -70,6 +70,7 @@ function DealEditor({ ed, setEd, products }: { ed: Ed; setEd: (e: Ed | null) => 
   const { run, busy } = useAction()
   const toast = useToast()
   const [q, setQ] = useState('')
+  const [open, setOpen] = useState(false)
   const set = (p: Partial<Ed>) => setEd({ ...ed, ...p })
   const list = useMemo(() => {
     const n = q.trim().toLowerCase()
@@ -118,24 +119,47 @@ function DealEditor({ ed, setEd, products }: { ed: Ed; setEd: (e: Ed | null) => 
       ) : <p className="hint" style={{ margin: '10px 0 0' }}>Varios productos juntos a un precio especial. El cliente ve el precio real y el de promoción.</p>}
 
       <div className="dl-step"><span>2</span> {ed.kind === 'nxm' ? '¿Qué productos participan?' : '¿Qué incluye el combo?'} {chosen ? <em>{chosen} elegido{chosen === 1 ? '' : 's'}</em> : null}</div>
-      <input className="inp" placeholder="Buscar producto" value={q} onChange={(e) => setQ(e.target.value)} />
-      <div className="dl-picks">
-        {list.map((p) => {
-          const n = ed.items[p.id] ?? 0
-          return (
-            <div key={p.id} className={`dl-pick ${n ? 'on' : ''}`}>
-              <button className="dl-pn" onClick={() => qty(p.id, n ? -n : 1)}>
-                <span className="dl-ck">{n ? <Icon name="check" size={14} /> : null}</span>
-                <span>{p.emoji ? `${p.emoji} ` : ''}{p.name}<small>{moneyShort(p.price)}</small></span>
-              </button>
-              {ed.kind === 'combo' && n ? (
-                <span className="dl-q"><button onClick={() => qty(p.id, -1)} aria-label="Menos">−</button><b>{n}</b><button onClick={() => qty(p.id, 1)} aria-label="Más">+</button></span>
-              ) : null}
+      <div className="srow dl-dd">
+        <button type="button" className={`fbtn ${chosen ? 'set' : ''} ${open ? 'on' : ''}`} onClick={() => setOpen((v) => !v)} aria-haspopup="listbox" aria-expanded={open}>
+          <Icon name="tag" size={17} /> <span>{chosen ? `${chosen} producto${chosen === 1 ? '' : 's'} elegido${chosen === 1 ? '' : 's'}` : 'Elegir productos'}</span> <Icon name="chevD" size={14} />
+        </button>
+        {open ? (
+          <>
+            <div className="dd-dim" onClick={() => setOpen(false)} />
+            <div className="dd" role="listbox" aria-multiselectable aria-label="Productos">
+              <input className="inp dl-ddq" placeholder="Buscar producto" value={q} onChange={(e) => setQ(e.target.value)} />
+              <h6>Toca para marcar o quitar</h6>
+              {list.map((p) => {
+                const n = ed.items[p.id] ?? 0
+                return (
+                  <button type="button" key={p.id} role="option" aria-selected={!!n} className={`cl ${n ? 'on' : ''}`} onClick={() => qty(p.id, n ? -n : 1)}>
+                    <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.emoji ? `${p.emoji} ` : ''}{p.name}</span><span className="n">{moneyShort(p.price)}</span>
+                  </button>
+                )
+              })}
+              {list.length === 0 ? <div className="mut" style={{ padding: 10 }}>Sin resultados</div> : null}
+              <button type="button" className="btn sm" style={{ marginTop: 8 }} onClick={() => setOpen(false)}>Listo</button>
             </div>
-          )
-        })}
-        {list.length === 0 ? <div className="mut" style={{ padding: 10 }}>Sin resultados</div> : null}
+          </>
+        ) : null}
       </div>
+      {chosen ? (
+        <div className="dl-picks">
+          {products.filter((p) => ed.items[p.id]).map((p) => {
+            const n = ed.items[p.id] ?? 0
+            return (
+              <div key={p.id} className="dl-pick on">
+                <span className="dl-pn" style={{ cursor: 'default' }}>
+                  <span>{p.emoji ? `${p.emoji} ` : ''}{p.name}<small>{moneyShort(p.price)}</small></span>
+                </span>
+                {ed.kind === 'combo' ? (
+                  <span className="dl-q"><button type="button" onClick={() => qty(p.id, -1)} aria-label="Menos">−</button><b>{n}</b><button type="button" onClick={() => qty(p.id, 1)} aria-label="Más">+</button></span>
+                ) : <button type="button" className="ibtn sm" aria-label={`Quitar ${p.name}`} onClick={() => qty(p.id, -n)}><Icon name="x" size={15} /></button>}
+              </div>
+            )
+          })}
+        </div>
+      ) : <p className="hint" style={{ margin: '8px 0 0' }}>{products.length ? 'Aún no eliges productos.' : 'Primero agrega productos en tu catálogo.'}</p>}
 
       {ed.kind === 'combo' ? (
         <>

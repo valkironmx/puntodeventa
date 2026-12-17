@@ -52,7 +52,12 @@ export function QuoteDetail({ q, items, business, rate, canDelete }: { q: Q; ite
         {q.notes ? <div className="box"><b style={{ fontSize: 13 }}>Notas</b><p className="mut" style={{ margin: '4px 0 0', whiteSpace: 'pre-wrap' }}>{q.notes}</p></div> : null}
 
         {q.status === 'converted' && q.sale_id ? <Link href={`/app/ventas/${q.sale_id}`} className="btn dark"><Icon name="receipt" /> Ver venta y pagos</Link> : null}
-        {editable && ['pending', 'accepted', 'draft', 'expired'].includes(q.status) ? <button className="btn" onClick={() => setConv(true)}><Icon name="swap" /> Convertir en venta</button> : null}
+        {editable ? (
+          <div className="q-acts">
+            <Link href={`/app/cotizaciones/${q.id}?editar=1`} className="btn ghost"><Icon name="edit" size={18} /> Editar</Link>
+            {['pending', 'accepted', 'draft', 'expired'].includes(q.status) ? <button className="btn" onClick={() => setConv(true)}><Icon name="swap" /> Convertir en venta</button> : null}
+          </div>
+        ) : null}
         <div className="rowbtn" style={{ marginTop: 10 }}>
           <button className="btn ghost sm" onClick={() => jpg(false)}><Icon name="download" size={16} /> Descargar JPG</button>
           <button className="btn wa sm" onClick={() => jpg(true)}><Icon name="wa" size={16} /> WhatsApp</button>
@@ -67,7 +72,6 @@ export function QuoteDetail({ q, items, business, rate, canDelete }: { q: Q; ite
         ) : null}
         <div className="danger">
           <button disabled={busy} onClick={async () => { const id = await run(duplicateQuoteAction(q.id), 'Cotización duplicada'); if (id && id !== true) router.push(`/app/cotizaciones/${id}?editar=1`) }}><Icon name="copy" size={15} /> Duplicar</button>
-          {editable ? <Link href={`/app/cotizaciones/${q.id}?editar=1`} style={{ flex: 1 }}><button style={{ width: '100%' }}><Icon name="edit" size={15} /> Editar</button></Link> : null}
           {canDelete ? (q.deleted
             ? <button disabled={busy} onClick={() => run(trashQuoteAction(q.id, true), 'Restaurada')}><Icon name="refresh" size={15} /> Restaurar</button>
             : <button className="del" disabled={busy} onClick={async () => { if (confirm('¿Enviar a la papelera? Se conserva 30 días.') && await run(trashQuoteAction(q.id), 'Enviada a la papelera')) router.push('/app/cotizaciones') }}><Icon name="trash" size={15} /> Eliminar</button>) : null}

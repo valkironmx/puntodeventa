@@ -114,8 +114,9 @@ export async function snapshot(ctx: Ctx) {
       where s.business_id = ${b.id} and s.source = 'encargo' and (s.delivered_at is null or s.balance > 0 or s.delivery_at > now() - interval '30 days')
       order by s.delivery_at desc limit 300`),
     ctx.role === 'cashier' ? Promise.resolve([]) : ctx.db((tx) => tx`
-      select s.id, s.folio, s.source, s.customer_name, s.status, s.subtotal, s.tax, s.total, s.paid_total, s.balance, s.created_at, s.delivery_at, s.cash_received, s.change_given, s.returned_total, s.returns_count,
-        coalesce((select json_agg(json_build_object('id', i.id, 'title', i.title, 'qty', i.qty, 'unit_price', i.unit_price, 'list_price', i.list_price, 'deal', i.deal_id is not null, 'line_total', i.line_total, 'sale_unit', i.sale_unit,
+      select s.id, s.folio, s.source, s.customer_name, s.customer_phone, s.notes, s.table_label,
+        (select m.display_name from public.memberships m where m.business_id = s.business_id and m.user_id = s.created_by limit 1) as cashier_name, s.status, s.subtotal, s.tax, s.total, s.paid_total, s.balance, s.created_at, s.delivery_at, s.cash_received, s.change_given, s.returned_total, s.returns_count,
+        coalesce((select json_agg(json_build_object('id', i.id, 'title', i.title, 'qty', i.qty, 'unit_price', i.unit_price, 'list_price', i.list_price, 'deal', i.deal_id is not null, 'line_total', i.line_total, 'sale_unit', i.sale_unit, 'tax_mode', i.tax_mode,
           'returned', coalesce((select sum(ri.qty) from public.sale_return_items ri where ri.sale_item_id = i.id), 0),
           'opts', coalesce((select json_agg(o->>'label') from jsonb_array_elements(i.options) o), '[]'), 'notes', i.notes) order by i.created_at, i.id) from public.sale_items i where i.sale_id = s.id), '[]') as items,
         coalesce((select json_agg(json_build_object('id', p.id, 'amount', p.amount, 'method', p.method, 'note', p.note, 'date', p.created_at, 'initial', p.is_initial) order by p.created_at) from public.payments p where p.sale_id = s.id), '[]') as payments
@@ -152,7 +153,7 @@ export async function snapshot(ctx: Ctx) {
       fields: r.custom_fields ?? [], items: r.items, payments: r.payments.map((p: any) => ({ ...p, amount: String(p.amount), by: p.by ?? undefined })),
     })),
     sales: sales.map((s) => ({
-      id: s.id, folio: s.folio, source: s.source, customer: s.customer_name, status: s.status, subtotal: num(s.subtotal), tax: num(s.tax), total: num(s.total), paid: num(s.paid_total),
+      id: s.id, folio: s.folio, source: s.source, customer: s.customer_name, phone: s.customer_phone ?? null, notes: s.notes ?? null, table: s.table_label ?? null, cashier: s.cashier_name ?? null, status: s.status, subtotal: num(s.subtotal), tax: num(s.tax), total: num(s.total), paid: num(s.paid_total),
       balance: num(s.balance), returned: num(s.returned_total), returns: s.returns_count as number, date: s.created_at.toISOString(), deliveryAt: s.delivery_at ? s.delivery_at.toISOString() : null, cashReceived: num(s.cash_received), change: num(s.change_given),
       items: s.items.map((i: any) => ({ ...i, qty: String(i.qty), unit_price: String(i.unit_price), list_price: i.list_price == null ? null : String(i.list_price), line_total: String(i.line_total) })),
       payments: s.payments.map((p: any) => ({ ...p, amount: String(p.amount) })),

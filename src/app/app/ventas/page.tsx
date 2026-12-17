@@ -4,17 +4,24 @@ import { SaleGroups, SALE_FILTERS } from '@/components/panel/sale-row'
 import { AppBar, FilterMenu } from '@/components/ui'
 import { getManageCtx } from '@/lib/auth'
 import { money } from '@/lib/money'
+import { amountOf, folioOf } from '@/lib/search'
+import { LiveSearch } from '@/components/panel/live-search'
 
 export default async function Sales({ searchParams }: { searchParams: Promise<{ f?: string; q?: string }> }) {
   const ctx = await getManageCtx()
   const { f: rawF = 'hoy', q: rawQ = '' } = await searchParams
   const f = SALE_FILTERS.some(([k]) => k === rawF) ? rawF : 'hoy'
   const q = rawQ.trim().slice(0, 60)
-  // "V-0012", "12" o "0012" buscan el folio; cualquier otro texto, el nombre del cliente
-  const num = /^\s*(v-?)?0*(\d{1,7})\s*$/i.exec(q)?.[2] ?? null
+  // Folio ("V-0012", "12"), importe ("$450") o cualquier dato: cliente, teléfono, notas, productos del ticket o quién cobró
+  const num = folioOf(q)
+  const amt = amountOf(q)
+  const like = '%' + q.replace(/[%_\\]/g, '') + '%'
   const rows = await ctx.db((tx) => tx`select id, folio, source, customer_name, status, total, balance, created_at, delivery_at, returned_total, returns_count from public.sales
     where business_id = ${ctx.business.id}
-      and (${q} = '' or folio = ${num ? Number(num) : -1} or customer_name ilike ${'%' + q.replace(/[%_\\]/g, '') + '%'})
+      and (${q} = '' or folio = ${num ?? -1} or total = ${amt ?? -1} or customer_name ilike ${like} or customer_phone ilike ${like} or notes ilike ${like}
+        or table_label ilike ${like} or custom_fields::text ilike ${like}
+        or exists (select 1 from public.sale_items i where i.sale_id = sales.id and i.title ilike ${like})
+        or exists (select 1 from public.memberships m where m.business_id = sales.business_id and m.user_id = sales.created_by and m.display_name ilike ${like}))
       and (${q} <> '' or ${f} = 'todas'
         or (${f} = 'hoy' and (created_at at time zone 'America/Mexico_City')::date = (now() at time zone 'America/Mexico_City')::date)
         or (${f} = 'saldo' and status in ('partial','pending'))
@@ -30,11 +37,7 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
         <div className="srow pad">
           <FilterMenu label={SALE_FILTERS.find(([k]) => k === f)?.[1] ?? 'Hoy'} set={f !== 'hoy'}
             items={SALE_FILTERS.map(([k, l]) => ({ key: k, label: l, on: f === k && !q, href: `/app/ventas?f=${k}` }))} />
-          <form className="search" action="/app/ventas" role="search">
-            <Icon name="search" size={18} />
-            <input name="q" defaultValue={q} placeholder="Buscar folio o cliente" aria-label="Buscar ticket por folio o cliente" />
-            {f !== 'hoy' ? <input type="hidden" name="f" value={f} /> : null}
-          </form>
+          <LiveSearch q={q} placeholder="Folio, cliente, producto…" label="Buscar venta por folio, cliente, producto, teléfono o importe" />
         </div>
         {q ? (
           <div className="pad rt-found"><span>{rows.length ? `${rows.length} resultado${rows.length === 1 ? '' : 's'}` : 'Sin resultados'} para “{q}”</span><Link href={`/app/ventas?f=${f}`} className="lk">Limpiar</Link></div>

@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from './icons'
+import { guardedClose, LeaveGuardHost, markSaved } from './leave-guard'
 
 /* ---------- Toast ---------- */
 const ToastCtx = createContext<(msg: string, bad?: boolean) => void>(() => {})
@@ -18,6 +19,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastCtx.Provider value={show}>
       {children}
+      <LeaveGuardHost />
       <div className={`toast ${t.on ? 'show' : ''} ${t.bad ? 'bad' : 'ok'}`} role={t.bad ? 'alert' : 'status'}>
         <Icon name={t.bad ? 'x' : 'check'} size={16} /> {t.msg}
       </div>
@@ -35,6 +37,7 @@ export function useAction() {
     try {
       const r = await p
       if (!r.ok) { toast(r.error, true); return null }
+      markSaved()
       if (okMsg) toast(okMsg)
       return (r.data ?? true) as T | true
     } catch (e) {
@@ -153,20 +156,23 @@ export function Seg<T extends string>({ value, options, onChange, mini }: { valu
 }
 
 export function Sheet({ title, onClose, children, top, compact, head, footer, tall, className }: { title?: ReactNode; onClose: () => void; children: ReactNode; top?: number; compact?: boolean; head?: ReactNode; footer?: ReactNode; tall?: boolean; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null)
+  // Si la ventana tiene cambios sin guardar, pregunta antes de cerrarla
+  const tryClose = useCallback(() => guardedClose(ref.current, onClose), [onClose])
   useEffect(() => {
-    const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    const h = (e: KeyboardEvent) => e.key === 'Escape' && tryClose()
     window.addEventListener('keydown', h)
     return () => window.removeEventListener('keydown', h)
-  }, [onClose])
+  }, [tryClose])
   return (
     <>
-      <div className={`dim ${className ?? ''}`} onClick={onClose} />
-      <div className={`sheet ${compact ? 'compact' : ''} ${tall ? 'tall' : ''} ${className ?? ''}`} style={compact ? { top: 'auto' } : top !== undefined ? { top } : undefined} role="dialog" aria-modal>
+      <div className={`dim ${className ?? ''}`} onClick={tryClose} />
+      <div className={`sheet ${compact ? 'compact' : ''} ${tall ? 'tall' : ''} ${className ?? ''}`} style={compact ? { top: 'auto' } : top !== undefined ? { top } : undefined} role="dialog" aria-modal ref={ref}>
         <div className="grab" />
         {title ? (
           <div style={{ display: 'flex', alignItems: 'center', padding: '4px 18px 8px' }}>
             <div className="ttl">{title}</div>
-            <button className="ibtn sm" style={{ marginLeft: 'auto' }} onClick={onClose} aria-label="Cerrar"><Icon name="x" size={16} /></button>
+            <button className="ibtn sm" style={{ marginLeft: 'auto' }} onClick={tryClose} aria-label="Cerrar"><Icon name="x" size={16} /></button>
           </div>
         ) : null}
         {head ? <div className="sheet-head">{head}</div> : null}

@@ -9,12 +9,15 @@ export interface TicketSettings {
 }
 export interface TicketSale {
   folio: number; date: string | Date
-  items: { title: string; qty: string | number; unit_price: string | number; list_price?: string | number | null; deal?: boolean | null; line_total: string | number; sale_unit: string; opts?: string[]; notes?: string | null }[]
+  items: { title: string; qty: string | number; unit_price: string | number; list_price?: string | number | null; deal?: boolean | null; line_total: string | number; sale_unit: string; tax_mode?: string | null; opts?: string[]; notes?: string | null }[]
   subtotal: string | number; tax: string | number; total: string | number
   payments: { method: string; amount: string | number; date?: string | Date | null }[]; cash_received?: string | number | null; change?: string | number | null
   balance?: string | number | null
   preorder?: { customer: string; phone?: string | null; deliveryAt: string; notes?: string | null; fields?: { label: string; value: string }[] } | null
 }
+/** Desglose de IVA: lo que diga el diseño del ticket, pero si la venta llevó "+IVA" siempre se muestra */
+export const showTaxBreakdown = (s: Pick<TicketSettings, 'show_tax_breakdown'>, sale: Pick<TicketSale, 'items'>) =>
+  s.show_tax_breakdown || sale.items.some((i) => i.tax_mode === 'plus')
 export const METHOD: Record<string, string> = { cash: 'Efectivo', card: 'Tarjeta', transfer: 'Transferencia', exchange: 'Saldo a favor (cambio)' }
 
 /** Ticket en blanco y negro (PLAN §8.12). 58 mm = 384 dots, 80 mm = 576 dots. */
@@ -56,7 +59,7 @@ export function Ticket({ s, sale, business, cashier, device, qrUrl, qrLabel, tax
           <b>{moneyShort(it.line_total)}</b>
         </div>
       ))}
-      {s.show_tax_breakdown ? (
+      {showTaxBreakdown(s, sale) ? (
         <div className="tk-sum">
           <div><span>Subtotal</span><span>{money(sale.subtotal)}</span></div>
           <div><span>IVA {taxRate}%</span><span>{money(sale.tax)}</span></div>

@@ -188,11 +188,14 @@ export async function loadAccount(ctx: Ctx) {
 
 export { QUOTE_FILTERS } from './quote-status'
 export async function loadQuotes(ctx: Ctx, f: string) {
-  const rows = await ctx.db((tx) => tx`select id, folio, client_name, status, total, expires_at, deleted_at from public.quotes where business_id = ${ctx.business.id}
+  const rows = await ctx.db((tx) => tx`select id, folio, client_name, client_phone, client_email, notes, custom_fields, status, total, expires_at, deleted_at,
+    (select string_agg(i.title || ' ' || coalesce(i.description, ''), ' ') from public.quote_items i where i.quote_id = quotes.id) as items_text
+    from public.quotes where business_id = ${ctx.business.id}
     and case when ${f} = 'papelera' then deleted_at is not null else deleted_at is null and (${f} = 'todas' or status = ${f}) end order by created_at desc limit 200`)
   return {
     f, hint: ctx.terms.quoteHint,
-    rows: rows.map((q) => ({ id: q.id as string, folio: q.folio as number, client: q.client_name as string | null, status: q.status as string, total: q.total as string, expires: q.expires_at ? fmtPlainDate(q.expires_at) : '' })),
+    rows: rows.map((q) => ({ id: q.id as string, folio: q.folio as number, client: q.client_name as string | null, status: q.status as string, total: q.total as string, expires: q.expires_at ? fmtPlainDate(q.expires_at) : '',
+      search: [q.client_phone, q.client_email, q.notes, JSON.stringify(q.custom_fields ?? []), q.items_text].filter(Boolean).join(' ') as string })),
   }
 }
 
@@ -223,7 +226,7 @@ export async function loadSale(ctx: Ctx, id: string) {
   const b = ctx.business
   const [sale] = await ctx.db((tx) => tx`select s.*, q.folio as quote_folio from public.sales s left join public.quotes q on q.id = s.quote_id where s.id = ${id} and s.business_id = ${b.id}`)
   if (!sale) return null
-  const items = await ctx.db((tx) => tx`select i.id, i.title, i.qty, i.unit_price, i.list_price, i.deal_id, i.line_total, i.sale_unit, i.options, i.notes,
+  const items = await ctx.db((tx) => tx`select i.id, i.title, i.qty, i.unit_price, i.list_price, i.deal_id, i.line_total, i.sale_unit, i.tax_mode, i.options, i.notes,
       coalesce((select sum(r.qty) from public.sale_return_items r where r.sale_item_id = i.id), 0) as returned
     from public.sale_items i where i.sale_id = ${id} order by i.created_at, i.id`)
   const rets = await ctx.db((tx) => tx`select r.id, r.folio, r.reason, r.reason_text, r.restock, r.items_total, r.refund_amount, r.refund_method, r.created_by, r.created_at,

@@ -81,7 +81,7 @@ export function QuoteEditor({ quote, products, rate }: { quote: QuoteData | null
           </div>
         </div>
         <div className="box">
-          <SwRow title={f.prices_plus_tax ? 'Precio + IVA' : 'Precios con IVA incluido'} hint={f.prices_plus_tax ? `Se suma el ${rate}% a cada precio` : 'Actívalo para sumar el IVA a los precios'} on={f.prices_plus_tax} onChange={(v) => setF({ ...f, prices_plus_tax: v })} />
+          <SwRow title="Precio + IVA" hint={f.prices_plus_tax ? `Se suma el ${rate}% a cada precio` : 'Apagado: los precios ya incluyen IVA. Actívalo para sumarlo.'} on={f.prices_plus_tax} onChange={(v) => setF({ ...f, prices_plus_tax: v })} />
           <div className="calc">
             <div><span>Subtotal</span><b>{centsMoney(doc.subtotal)}</b></div>
             <div><span>IVA {rate}%</span><b>{centsMoney(doc.iva)}</b></div>

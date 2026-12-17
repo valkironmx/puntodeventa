@@ -43,7 +43,6 @@
 .m-sheet .numpad button{display:grid;place-items:center}
 
 /* Navegación: menú lateral; en las pantallas interiores solo queda "Regresar" */
-.m-app:not(.at-tab) .menu-btn{display:none}
 .m-app.at-tab .back-btn{display:none}
 .m-view{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;overflow:hidden}
 button.m-out{width:100%;font:inherit;text-align:left;cursor:pointer;color:#C53030}

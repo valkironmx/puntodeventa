@@ -71,7 +71,7 @@ export function Shell(p: ShellProps) {
                   {p.role === 'super' ? null : item(close, '/app/pos', 'pos', 'Vender')}
                   {item(close, '/app/pedidos', 'bag', 'Pedidos', p.orders ? <span className="bd">{p.orders}</span> : null)}
                   {item(close, '/app/ventas', 'receipt', 'Ventas')}
-                  {item(close, '/app/cotizaciones', 'doc', 'Cotizar')}
+                  {item(close, '/app/cotizaciones', 'doc', 'Cotizaciones')}
                   {item(close, '/app/corte', 'cash', 'Caja')}
                   {p.booking ? item(close, '/app/citas', 'calendar', 'Citas', p.pending ? <span className="bd">{p.pending}</span> : null) : null}
 <button type="button" className="ditem d-more" onClick={more} title="Más opciones"><Icon name="menu" size={19} /> Más</button>

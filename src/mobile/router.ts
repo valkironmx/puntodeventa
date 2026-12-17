@@ -37,6 +37,9 @@ let backing = false
   if (scrim) { scrim.click(); return 'handled' }
   // Avisos de confirmación y menús desplegables (se cierran con Escape o tocando fuera)
   if (document.querySelector('.cdlg-back, .cash-pop, [role="menu"], [role="listbox"]')) { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); document.body.click(); return 'handled' }
+  // Si estás editando algo sin guardar, pregunta antes de regresar
+  const guard = (window as unknown as { __guardBack?: (go: () => void) => boolean }).__guardBack
+  if (guard && guard(() => { (window as unknown as { __appBack: () => string }).__appBack() })) return 'handled'
   if (depth > 0) { depth--; backing = true; history.back(); return 'handled' }
   if (!HOME.has(current.path)) { go(current.path.startsWith('/app/') && current.path.split('/').length > 3 ? current.path.split('/').slice(0, 3).join('/') : '/app', true); return 'handled' }
   return 'exit'

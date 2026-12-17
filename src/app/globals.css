@@ -2711,3 +2711,61 @@ html.kb-open .pp-f{display:none!important}
   .panel div:not(.open-d)>.drawer .ditem svg{min-height:22px}
   .panel div:not(.open-d)>.drawer .ditem .bd{top:4px;right:auto;left:calc(50% + 6px)}
 }
+/* Promociones: selector de productos desplegable */
+.dl-dd{margin:8px 0 0}
+.dl-dd .fbtn{flex:1;justify-content:flex-start}
+.dl-dd .fbtn>span{flex:1;text-align:left}
+.dl-dd .dd{top:54px;max-height:min(56vh,420px)}
+.dl-ddq{margin:4px 2px 6px;width:calc(100% - 4px)}
+.dl-dd .dd .cl .n{flex:none;margin-left:auto}
+.dl-picks .dl-pick{padding-right:10px}
+/* Vender: vista en lista (foto chica a la izquierda y datos a la derecha) */
+.tiles.gtiles.as-list{grid-template-columns:minmax(0,1fr)!important;gap:8px}
+.as-list .gt{height:auto;min-height:72px;display:flex;align-items:center;gap:12px;padding:8px 12px 8px 8px;background:#fff;color:var(--t);text-align:left;border-radius:18px;box-shadow:0 1px 2px rgba(16,16,24,.06),0 0 0 1px rgba(16,16,24,.06)}
+.as-list .gt>img,.as-list .gt .gt-ico{position:static!important;flex:none;width:56px;height:56px;border-radius:12px;object-fit:cover;inset:auto}
+.as-list .gt .gt-ico{display:grid!important;place-items:center;background:var(--al);color:var(--at,var(--t));opacity:1!important}
+.as-list .gt .gt-ico svg{width:26px!important;height:26px!important;stroke-width:1.8!important}
+.as-list .gt-sh{display:none}
+.as-list .gt-in{position:static;flex:1;min-width:0;align-items:flex-start;justify-content:center;gap:3px;order:2}
+.as-list .gt-nm,.as-list .gt-nm.lg{font-size:15px;text-shadow:none;color:var(--t);-webkit-line-clamp:2;text-align:left}
+.as-list .gt-pr{font-size:16px;color:var(--t)}
+.as-list .gt-szs{justify-content:flex-start;flex-wrap:wrap}
+.as-list .gt-szs>span{flex-direction:row;gap:4px;padding:2px 8px;background:var(--f2);color:var(--t);-webkit-backdrop-filter:none;backdrop-filter:none;font-size:12.5px}
+.as-list .gt-szs b{font-size:10.5px}
+.as-list .gt-sub{padding:0;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;font-size:12px;color:#15803D}
+.as-list .gt-sub.n{color:var(--m)}.as-list .gt-sub.low{color:#B45309}.as-list .gt-sub.out{color:#C53030}
+.as-list .gt-tz{position:static;order:3;height:auto;flex-direction:column;align-items:flex-end;gap:4px;flex:none}
+.as-list .gt-tag{height:22px;font-size:10.5px;box-shadow:none}
+.as-list .gt-tag.w{background:var(--f2);color:var(--t)}
+.as-list .gt-q{position:static;order:4;flex:none}
+.as-list .gt.np{background:#fff;color:var(--t)}
+.as-list .gt.np .gt-szs>span,.as-list .gt.np .gt-sub{background:none;color:var(--m)}
+.as-list .gt.np .gt-szs>span{background:var(--f2);color:var(--t)}
+.as-list .gt.on{box-shadow:0 0 0 2px var(--a);background:var(--al)}
+.as-list .gt.out>img{filter:grayscale(1)}
+.as-list .gt.free{min-height:56px;flex-direction:row;justify-content:center;box-shadow:inset 0 0 0 1.5px #DEDEE6;background:#fff}
+.as-list .gt.free .gt-plus{width:34px;height:34px}
+/* Cotización: Editar y Convertir lado a lado */
+.q-acts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:10px;margin-top:4px}
+.q-acts:has(>:only-child){grid-template-columns:1fr}
+.q-acts .btn{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.emp.tap{cursor:pointer;border-radius:14px}.emp.tap:active{background:var(--f)}
+/* Buscadores en vivo */
+.search .srch-x{border:0;box-shadow:none;background:none;flex:none;width:28px;height:28px}
+.search input[type=search]::-webkit-search-cancel-button{display:none;-webkit-appearance:none}
+.search input[type=search]{-webkit-appearance:none;appearance:none}
+/* Letras más legibles en formularios y descripciones (teléfono) */
+.field>label,.dl-2 label,.dl-nm label{font-size:14.5px;font-weight:600;color:#3B3B48;letter-spacing:0}
+.field .inp,.field textarea,.field select,.inp{font-size:17px}
+.field textarea{line-height:1.45}
+.hint,.field .hint{font-size:13.5px;line-height:1.4;color:#5E5E6E}
+.swrow small,.lrow small,.vrow small,.dl-txt small,.pk-card small,.emp small,.kv small{font-size:13.5px;line-height:1.4}
+.swrow b,.lrow b{font-size:15.5px}
+.mut{font-size:15px;line-height:1.45}
+.sec{font-size:14px}
+.vr2 .l2,.vr2 .l2>span{font-size:13.5px}
+.box p,.sbody p{font-size:15px;line-height:1.45}
+.dl-step{font-size:15.5px}
+.dl-pn small{font-size:13.5px}
+.qline .n small,.qline .r{font-size:13.5px}
+.tl small,.cl small,.it small{font-size:13.5px}

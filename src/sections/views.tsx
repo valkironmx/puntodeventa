@@ -19,6 +19,7 @@ import { ProductForm } from '@/components/panel/product-form'
 import { PromoManager } from '@/components/panel/promo-manager'
 import { QuoteDetail } from '@/components/panel/quote-detail'
 import { QuoteEditor } from '@/components/panel/quote-editor'
+import { QuoteList } from '@/components/panel/quote-list'
 import { SaleDetail } from '@/components/panel/sale-detail'
 import { FieldLabelsForm, TaxForm } from '@/components/panel/small-forms'
 import { Staff } from '@/components/panel/staff'
@@ -303,22 +304,9 @@ export function QuotesView(p: P<typeof S.loadQuotes> & { filters: [string, strin
     <>
       <AppBar back="/app" title="Cotizaciones" />
       <div className="scroll pad">
-        <div className="srow">
-          <FilterMenu label={cur} set={p.f !== 'todas'} title="Ver cotizaciones" items={p.filters.map(([k, l]) => ({ key: k, label: l, on: p.f === k, href: `/app/cotizaciones?f=${k}` }))} />
-        </div>
-        {p.f === 'papelera' ? <div className="vbox"><Icon name="trash" size={18} /> Las cotizaciones en la papelera se borran definitivamente a los 30 días.</div> : null}
-        {p.rows.length ? <GroupHead label={`${p.rows.length} ${p.rows.length === 1 ? 'cotización' : 'cotizaciones'}`} total={money(p.rows.reduce((a, q) => a + Number(q.total), 0))} /> : null}
-        {p.rows.map((q) => {
-          const st = QUOTE_ST[q.status]?.[0] ?? 'espera'
-          const tone = st === 'aceptada' ? 'c-ok' : st === 'espera' ? 'c-w' : st === 'cancelada' || st === 'rechazada' ? 'c-b' : st === 'borrador' ? 'c-a' : 'c-m'
-          return (
-            <Link href={`/app/cotizaciones/${q.id}`} className="vr2" key={q.id}>
-              <span className="l1"><i>{folio('COT', q.folio)}</i><b>{money(q.total)}</b><em className={tone}>{QUOTE_ST[q.status]?.[1] ?? 'Por subir'}</em></span>
-              <span className="l2"><span>{q.client || 'Sin cliente'}{q.expires ? ` · Vence ${q.expires}` : ''}</span></span>
-            </Link>
-          )
-        })}
-        {p.rows.length === 0 ? <div className="empty">No hay cotizaciones aquí.</div> : null}
+        <QuoteList rows={p.rows}
+          filter={<FilterMenu label={cur} set={p.f !== 'todas'} title="Ver cotizaciones" items={p.filters.map(([k, l]) => ({ key: k, label: l, on: p.f === k, href: `/app/cotizaciones?f=${k}` }))} />}
+          trash={p.f === 'papelera'} />
       </div>
       <div className="sticky"><Link href="/app/cotizaciones/nueva" className="btn"><Icon name="plus" size={18} /> Nueva cotización</Link></div>
     </>
@@ -328,7 +316,8 @@ export function QuotesView(p: P<typeof S.loadQuotes> & { filters: [string, strin
 export function QuoteView(p: P<typeof S.loadQuote>) {
   return (
     <>
-      <AppBar back="/app/cotizaciones" title={folio('COT', p.folio)} sub={p.client ?? 'Sin cliente'} />
+      <AppBar back="/app/cotizaciones" title={folio('COT', p.folio)} sub={p.client ?? 'Sin cliente'}
+        right={p.editable ? <Link href={`/app/cotizaciones/${p.q.id}?editar=1`} className="ibtn" aria-label="Editar cotización" title="Editar cotización"><Icon name="edit" size={18} /></Link> : undefined} />
       <QuoteDetail canDelete={p.canDelete} rate={p.rate} business={p.business} q={p.q} items={p.items} />
     </>
   )
