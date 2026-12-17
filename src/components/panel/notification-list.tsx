@@ -21,10 +21,10 @@ export function NotificationList({ items }: { items: Item[] }) {
   const unread = items.filter((i) => !i.read).length
   return (
     <>
-      <div className="chips" style={{ paddingLeft: 0, paddingRight: 0, paddingTop: 0 }}>
-        <button className={`chip ${tab === 'all' ? 'on' : ''}`} onClick={() => setTab('all')}>Todas</button>
-        <button className={`chip ${tab === 'n' ? 'on' : ''}`} onClick={() => setTab('n')}>Negocio</button>
-        <button className={`chip ${tab === 'a' ? 'on' : ''}`} onClick={() => setTab('a')}>Plataforma</button>
+      <div className="seg" style={{ marginBottom: 12 }}>
+        <button type="button" className={tab === 'all' ? 'on' : ''} onClick={() => setTab('all')}>Todas</button>
+        <button type="button" className={tab === 'n' ? 'on' : ''} onClick={() => setTab('n')}>Negocio</button>
+        <button type="button" className={tab === 'a' ? 'on' : ''} onClick={() => setTab('a')}>Plataforma</button>
       </div>
       {list.map((i) => {
         const inner = (

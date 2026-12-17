@@ -560,7 +560,7 @@ export function OptionSheet({ p, onClose, onPick, initial, ok = 'Agregar', front
           </div>
         ) : null}
         <button className="btn split" disabled={p.groups.some((g) => isSingle(g) && g.options.some((o) => !optOut(p, o)) && !sel[g.id]?.length)} onClick={() => onPick(chosen, askQty ? qty : undefined)}>
-          <span>{ok}{askQty && qty > 1 ? ` ${qty}` : ''}</span><span>{centsMoney(unit * (askQty ? qty : 1), true)}</span>
+          <span>{ok}</span><span>{centsMoney(unit * (askQty ? qty : 1), true)}</span>
         </button>
       </div>
     </PopCard>

@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { publicSlotsAction, requestAppointmentAction } from '@/app/actions/booking'
 import { Icon } from '@/components/icons'
 import { Field, Ph, useToast } from '@/components/ui'
-import { fmtTime, initials } from '@/lib/format'
+import { fmtTime } from '@/lib/format'
 import { moneyShort } from '@/lib/money'
 
 interface Svc { id: string; name: string; emoji: string | null; duration_min: number; price: string; price_from: boolean }
@@ -54,7 +54,7 @@ export function PublicBooking({ slug, businessId, services, staff, days, approva
             <div className="bstep"><span>2</span> ¿Con quién?</div>
             <div className="who" style={{ overflowX: 'auto' }}>
               <button type="button" className={`whoi ${who === null ? 'on' : ''}`} style={{ background: 'none', border: 0 }} onClick={() => setWho(null)}><span className="av"><Icon name="users" /></span>Cualquiera</button>
-              {staff.map((m) => <button type="button" key={m.id} className={`whoi ${who === m.id ? 'on' : ''}`} style={{ background: 'none', border: 0 }} onClick={() => setWho(m.id)}><span className="av">{initials(m.name)}</span>{m.name}</button>)}
+              {staff.map((m) => <button type="button" key={m.id} className={`whoi ${who === m.id ? 'on' : ''}`} style={{ background: 'none', border: 0 }} onClick={() => setWho(m.id)}><span className="av"><Icon name="user" size={20} /></span>{m.name}</button>)}
             </div>
             <div className="bstep"><span>3</span> Día</div>
             <div className="days">

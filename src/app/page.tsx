@@ -9,7 +9,7 @@ export default async function Landing() {
   const demos = await sql`select slug, name, mode, tagline, accent_color from public.businesses where status <> 'suspendido' order by created_at limit 6`
   return (
     <main className="landing">
-      <div className="logo" style={{ background: 'var(--g)', color: '#fff' }}>ta</div>
+      <div className="logo login-logo" aria-hidden><Icon name="pos" size={28} /></div>
       <h1 style={{ fontSize: 34, letterSpacing: '-.03em', margin: '18px 0 8px' }}>Tu catálogo digital y punto de venta, en una sola app</h1>
       <p style={{ color: '#4d5b56', maxWidth: 620, lineHeight: 1.55 }}>Menú o catálogo público con pedidos por WhatsApp, punto de venta sencillo, cotizaciones con abonos, corte de caja, QR dinámico y agenda de citas.</p>
       <div style={{ display: 'flex', gap: 10, margin: '22px 0 34px', flexWrap: 'wrap' }}>

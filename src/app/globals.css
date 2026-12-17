@@ -2654,3 +2654,60 @@ html.kb-open .pp-f{display:none!important}
 .m-logo{border-radius:18px;background:var(--a);color:var(--ao)}
 .screen{--a:var(--y);--ao:var(--oy);--al:color-mix(in srgb,var(--y) 10%,#fff)}
 .drawer{overflow-x:hidden}
+
+/* ---------- v4 · Contadores de cantidad con ancho fijo (no se mueven al crecer el número) ---------- */
+.stp{flex:none;flex-wrap:nowrap;font-variant-numeric:tabular-nums}
+.stp button{flex:none}
+.stp-q{flex:none;justify-content:center;white-space:nowrap}
+.stp-q input{width:3.4ch!important;min-width:0!important;padding:0 2px;font-variant-numeric:tabular-nums;text-overflow:clip}
+.stp-q:has(small) input{width:4.6ch!important}
+.stp-q small{flex:none}
+.qty2 span{width:44px;min-width:44px;flex:none;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dl-q b{width:28px;min-width:28px;flex:none;font-variant-numeric:tabular-nums}
+.gt-q{font-variant-numeric:tabular-nums;max-width:calc(100% - 20px);white-space:nowrap}
+/* Botón dividido (texto · importe): nunca se sale ni parte el texto en dos renglones */
+.btn.split{min-width:0;gap:10px;padding:0 18px}
+.btn.split>span{white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.btn.split>span:last-child{flex:none}
+.mrow{min-width:0}
+.mrow .btn{min-width:0}
+.mrow .qty2 button{width:42px}
+.pos-seg button{overflow:hidden;text-overflow:ellipsis;padding:0 4px}
+@media(max-width:380px){.pos-seg button{font-size:12.5px;letter-spacing:-.01em}.pos-seg{padding:3px}}
+/* Revisión general: ajustes de ancho */
+.srow:not(:has(.search)) .fbtn{max-width:100%}
+.hero4 .l{padding-right:112px}
+.hpl{max-width:44%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pk-list .vr2 .l2>span{flex:1 1 100%;min-width:0}
+.pk-list .vr2 .l2>span+*{margin-left:auto}
+@media(max-width:380px){.pos-seg button{font-size:12px;padding:0 2px;letter-spacing:-.015em}.pos-seg{gap:0}.appbar:has(.pos-seg){gap:8px}}
+/* Selector segmentado: el texto largo baja de renglón dentro del botón en vez de salirse */
+.seg{min-width:0;max-width:100%}
+.seg button{min-width:0;white-space:normal;line-height:1.2;overflow-wrap:anywhere;padding:7px 6px}
+.pay-seg button{white-space:nowrap}
+/* Fila de cantidad + botón en ventanas: siempre cabe */
+.mrow{gap:8px}
+.mrow .qty2 button{width:38px}
+.mrow .qty2 span{width:36px;min-width:36px}
+.mrow .btn.split{padding:0 14px;gap:8px}
+/* Días para elegir en la agenda: cuadrícula pareja */
+.bstep+.days{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:6px;overflow:visible}
+.bstep+.days .day{min-width:0!important}
+/* Accesos de inicio: el nombre cabe completo */
+.hx-act b{white-space:normal;overflow:visible;text-overflow:clip;font-size:12px;line-height:1.2;letter-spacing:-.01em;overflow-wrap:anywhere}
+/* Catálogo público: precio a la izquierda y "+" a la derecha, nunca encimados */
+.pgrid .card .prow{justify-content:flex-start;padding:0 54px 0 12px;bottom:10px}
+.pgrid .card .prow>div{justify-content:flex-start;text-align:left;min-width:0}
+.pgrid .card .price{font-size:18px}
+.pgrid .card .dur{justify-content:flex-start;width:100%}
+.pgrid .card .add{bottom:0}
+.pgrid .card>button{padding-bottom:58px!important}
+/* Encabezado con menú + regresar + 2 botones: el título no se corta tan pronto */
+@media(max-width:420px){.appbar:has(.menu-btn):has(.back-btn) .ttl{font-size:20px;letter-spacing:-.02em}}
+/* Íconos del menú: nunca se aplastan; globo del aviso pegado al ícono */
+.ditem svg,.d-more svg{flex:none}
+@media (min-width:768px){
+  .panel div:not(.open-d)>.drawer .ditem{position:relative;height:auto;min-height:72px;flex:none}
+  .panel div:not(.open-d)>.drawer .ditem svg{min-height:22px}
+  .panel div:not(.open-d)>.drawer .ditem .bd{top:4px;right:auto;left:calc(50% + 6px)}
+}
