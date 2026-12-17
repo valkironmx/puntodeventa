@@ -4,7 +4,8 @@ import { useMemo, useRef, useState } from 'react'
 import { setDeliveredAction } from '@/app/actions/sales'
 import { Icon } from '@/components/icons'
 import { PaymentSheet, type PayRow } from '@/components/panel/payments'
-import { useAction } from '@/components/ui'
+import { FilterMenu, useAction } from '@/components/ui'
+import { GroupHead, dayLabel } from '@/components/groups'
 import { folio } from '@/lib/format'
 import { money } from '@/lib/money'
 
@@ -49,6 +50,7 @@ export function PreorderList({ rows, filter, canManage }: { rows: PreorderRow[];
     return [...rows].sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? t(a) - t(b) : t(b) - t(a)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, f, day, today])
+  const owe0 = (r: PreorderRow) => Number(r.balance) > 0
   const nHoy = rows.filter(dueToday).length
   const nNext = rows.filter((r) => pending(r) && ymd(new Date(r.deliveryAt)) > today).length
 
@@ -58,67 +60,65 @@ export function PreorderList({ rows, filter, canManage }: { rows: PreorderRow[];
     run(setDeliveredAction(r.id, true), 'Pedido entregado')
   }
 
+  // Grupos: atrasados, luego por día de entrega (solo apariencia)
+  const groups: { key: string; label: string; total: number; rows: PreorderRow[] }[] = []
+  for (const r of list) {
+    const d = new Date(r.deliveryAt)
+    const late = live(r) && !r.deliveredAt && d.getTime() < Date.now() && ymd(d) < today
+    const key = late ? 'late' : ymd(d)
+    let g = groups.find((x) => x.key === key)
+    if (!g) { g = { key, label: late ? 'Atrasados' : dayLabel(r.deliveryAt), total: 0, rows: [] }; groups.push(g) }
+    g.rows.push(r)
+    if (live(r)) g.total += Number(owe0(r) ? r.balance : r.total)
+  }
+  const fLabel = f === 'hoy' ? 'Por entregar' : f === 'entregados' ? 'Entregados' : f === 'fecha' && day ? chipDate(day) : 'Todos'
+
   return (
     <>
-      <div className="pk-filters">
-        <div className="pk-seg" role="tablist" aria-label="Filtrar pedidos">
-          <button type="button" role="tab" aria-selected={f === 'hoy'} className={f === 'hoy' ? 'on' : ''} onClick={() => setF('hoy')}>Entregar hoy{nHoy ? <i className="pk-n">{nHoy}</i> : null}</button>
-          <button type="button" role="tab" aria-selected={f === 'entregados'} className={f === 'entregados' ? 'on' : ''} onClick={() => setF('entregados')}>Entregados</button>
-          <button type="button" role="tab" aria-selected={f === 'todos'} className={f === 'todos' ? 'on' : ''} onClick={() => setF('todos')}>Todos</button>
-        </div>
-        <button type="button" className={`pk-cal ${f === 'fecha' ? 'on' : ''}`} onClick={openCal} aria-label="Ver pedidos de una fecha"><Icon name="calendar" size={20} /></button>
+      <div className="srow">
+        <FilterMenu label={fLabel} set={f !== 'hoy'} title="Ver pedidos" items={[
+          { key: 'hoy', label: 'Por entregar', on: f === 'hoy', n: nHoy, onClick: () => setF('hoy') },
+          { key: 'entregados', label: 'Entregados', on: f === 'entregados', onClick: () => setF('entregados') },
+          { key: 'todos', label: 'Todos', on: f === 'todos', onClick: () => setF('todos') },
+          { key: 'fecha', label: f === 'fecha' && day ? `Fecha: ${chipDate(day)}` : 'Elegir una fecha…', on: f === 'fecha', onClick: openCal },
+        ]} />
         <input ref={dateRef} type="date" className="pk-date-in" value={day} tabIndex={-1} aria-hidden
           onChange={(e) => { if (e.target.value) { setDay(e.target.value); setF('fecha') } }} />
+        {f === 'fecha' && day ? <button type="button" className="fbtn" onClick={() => { setF('hoy'); setDay('') }} aria-label="Quitar fecha"><Icon name="x" size={16} /> Quitar fecha</button> : null}
       </div>
-      {f === 'fecha' && day ? (
-        <div className="pk-day-bar">
-          <button type="button" onClick={openCal}><Icon name="calendar" size={16} /> Entregas del <b>{chipDate(day)}</b></button>
-          <button type="button" className="pk-x" onClick={() => { setF('hoy'); setDay('') }} aria-label="Quitar fecha"><Icon name="x" size={16} /></button>
-        </div>
-      ) : null}
 
       <div className="pk-list">
-        {list.map((r) => {
-          const d = new Date(r.deliveryAt)
-          const cancelled = !live(r)
-          const delivered = !!r.deliveredAt
-          const late = !delivered && !cancelled && d.getTime() < Date.now()
-          const isToday = ymd(d) === today
-          const owe = Number(r.balance) > 0
-          const first = (r.customer || 'Cliente').trim().split(/\s+/)[0]
-          const top = (
-            <>
-              <span className={`pk-day ${cancelled || delivered ? 'done' : late ? 'late' : isToday ? 'today' : ''}`}>
-                <small>{isToday ? 'Hoy' : DIA[d.getDay()]}</small><b>{d.getDate()}</b><small>{MES[d.getMonth()]}</small>
-              </span>
-              <span className="pk-main">
-                <span className="pk-name"><b>{first}</b><span className="pk-folio">{folio('V', r.folio)}</span></span>
-                <span className={`pk-time ${late ? 'late' : ''}`}><Icon name="clock" size={15} /> {late ? `Atrasado · ${hora(d)}` : hora(d)}
-                  {cancelled ? <em className="pk-tag off">Cancelado</em> : delivered ? <em className="pk-tag ok">Entregado</em> : null}
-                </span>
-              </span>
-              {cancelled ? null : (
-                <span className={`pk-amt ${owe ? 'due' : 'ok'}`}>
-                  {owe ? <><small>Debe</small><b>{money(r.balance)}</b></> : <b className="pk-paid"><Icon name="check" size={14} stroke={3} /> Pagado</b>}
-                </span>
-              )}
-            </>
-          )
-          return (
-            <div className={`pk-card ${cancelled ? 'off' : ''}`} key={r.id}>
-              {canManage ? <Link className="pk-top" href={`/app/ventas/${r.id}`} aria-label={`Ver pedido de ${r.customer}`}>{top}</Link> : <div className="pk-top">{top}</div>}
-              {!cancelled ? (
-                <div className="pk-acts">
-                  {owe ? <button className="btn sm" disabled={busy} onClick={() => setPay(r)}><Icon name="cash" size={17} /> Cobrar</button> : null}
-                  {delivered
-                    ? <button className="btn sm ghost" disabled={busy} onClick={() => run(setDeliveredAction(r.id, false), 'Pedido marcado como pendiente')}><Icon name="refresh" size={16} /> Deshacer</button>
-                    : <button className={`btn sm ${owe ? 'ghost' : ''}`} disabled={busy} onClick={() => deliver(r)}><Icon name="check" size={17} /> Entregar</button>}
-                  {r.phone ? <a className="btn sm ghost pk-tel" href={`tel:${r.phone}`} aria-label={`Llamar a ${r.customer}`}><Icon name="phone" size={18} /></a> : null}
+        {groups.map((g) => (
+          <div key={g.key} className="vgrp">
+            <GroupHead label={g.label} total={money(g.total)} />
+            {g.rows.map((r) => {
+              const d = new Date(r.deliveryAt)
+              const cancelled = !live(r)
+              const delivered = !!r.deliveredAt
+              const late = !delivered && !cancelled && d.getTime() < Date.now()
+              const owe = Number(r.balance) > 0
+              const st: [string, string] = cancelled ? ['c-m', 'Cancelado'] : owe ? [late ? 'c-b' : 'c-w', `Debe ${money(r.balance)}`] : delivered ? ['c-ok', 'Entregado'] : ['c-ok', 'Liquidado']
+              const when = g.key === 'late' || f !== 'hoy' ? `${d.getDate()} ${MES[d.getMonth()]} ${hora(d)}` : hora(d)
+              const l1 = <><i>{folio('V', r.folio)}</i><b>{money(r.total)}</b><em className={st[0]}>{st[1]}</em></>
+              return (
+                <div className={`vr2 ${cancelled ? 'is-x' : ''}`} key={r.id}>
+                  {canManage ? <Link className="l1" href={`/app/ventas/${r.id}`} aria-label={`Ver pedido de ${r.customer}`}>{l1}</Link> : <span className="l1">{l1}</span>}
+                  <span className="l2">
+                    <span>{r.customer || 'Cliente'} · {late ? <><span className="late">Atrasado</span> · </> : null}{when}</span>
+                    {!cancelled ? (
+                      <>
+                        {r.phone ? <a className="cb gh2" href={`tel:${r.phone}`} aria-label={`Llamar a ${r.customer}`}><Icon name="phone" size={14} /></a> : null}
+                        {delivered ? <button type="button" className="cb gh2" disabled={busy} onClick={() => run(setDeliveredAction(r.id, false), 'Pedido marcado como pendiente')}>Deshacer</button>
+                          : owe ? <button type="button" className="cb" disabled={busy} onClick={() => setPay(r)}>Cobrar</button> : null}
+                        {!delivered ? <button type="button" className={`cb ${owe ? 'gh2' : ''}`} disabled={busy} onClick={() => deliver(r)}>Entregar</button> : null}
+                      </>
+                    ) : null}
+                  </span>
                 </div>
-              ) : null}
-            </div>
-          )
-        })}
+              )
+            })}
+          </div>
+        ))}
       </div>
 
       {list.length === 0 ? (

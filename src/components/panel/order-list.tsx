@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { decideOrderAction } from '@/app/actions/orders'
 import { Icon } from '@/components/icons'
 import { chipDate, DIA, hora, MES, ymd } from '@/components/panel/preorder-list'
-import { useAction } from '@/components/ui'
+import { FilterMenu, useAction } from '@/components/ui'
 import { qtyLabel } from '@/lib/format'
 import { ORDER_TYPE_LABELS } from '@/lib/mode-defaults'
 import { money } from '@/lib/money'
@@ -42,26 +42,22 @@ export function OrderList({ rows, filter, service }: { rows: Row[]; filter: stri
 
   const openCal = () => { const el = dateRef.current; if (!el) return; try { el.showPicker() } catch { el.focus(); el.click() } }
   const reject = (r: Row) => { const why = prompt('Motivo (opcional, lo verá el cliente)', ''); if (why !== null) run(decideOrderAction(r.id, 'rejected', why), 'Solicitud no aceptada') }
-  const seg = (k: Filter, label: string, n = 0) => (
-    <button type="button" role="tab" aria-selected={f === k} className={f === k ? 'on' : ''} onClick={() => setF(k)}>{label}{n ? <i className="pk-n">{n}</i> : null}</button>
-  )
-
+  
   return (
     <>
-      <div className="pk-filters">
-        <div className="pk-seg" role="tablist" aria-label="Filtrar solicitudes">
-          {seg('pending', 'Nuevos', nPend)}{seg('confirmed', 'Confirmados', nConf)}{seg('all', 'Todos')}
-        </div>
-        <button type="button" className={`pk-cal ${f === 'fecha' ? 'on' : ''}`} onClick={openCal} aria-label="Ver solicitudes de una fecha"><Icon name="calendar" size={20} /></button>
+      <div className="srow">
+        <FilterMenu set={f !== 'pending'} title="Ver pedidos en línea"
+          label={f === 'pending' ? `Nuevos${nPend ? ` · ${nPend}` : ''}` : f === 'confirmed' ? 'Confirmados' : f === 'fecha' && day ? chipDate(day) : 'Todos'}
+          items={[
+            { key: 'pending', label: 'Nuevos', n: nPend, on: f === 'pending', onClick: () => setF('pending') },
+            { key: 'confirmed', label: 'Confirmados', n: nConf, on: f === 'confirmed', onClick: () => setF('confirmed') },
+            { key: 'all', label: 'Todos', on: f === 'all', onClick: () => setF('all') },
+            { key: 'fecha', label: f === 'fecha' && day ? `Recibidos el ${chipDate(day)}` : 'Elegir una fecha…', on: f === 'fecha', onClick: openCal },
+          ]} />
         <input ref={dateRef} type="date" className="pk-date-in" value={day} tabIndex={-1} aria-hidden
           onChange={(e) => { if (e.target.value) { setDay(e.target.value); setF('fecha') } }} />
+        {f === 'fecha' && day ? <button type="button" className="fbtn" onClick={() => { setF('pending'); setDay('') }} aria-label="Quitar fecha"><Icon name="x" size={16} /> Quitar fecha</button> : null}
       </div>
-      {f === 'fecha' && day ? (
-        <div className="pk-day-bar">
-          <button type="button" onClick={openCal}><Icon name="calendar" size={16} /> Recibidos el <b>{chipDate(day)}</b></button>
-          <button type="button" className="pk-x" onClick={() => { setF('pending'); setDay('') }} aria-label="Quitar fecha"><Icon name="x" size={16} /></button>
-        </div>
-      ) : null}
 
       <div className="pk-list">
         {list.map((r) => {
@@ -74,7 +70,7 @@ export function OrderList({ rows, filter, service }: { rows: Row[]; filter: stri
           const n = r.items.reduce((a, i) => a + (i.sale_unit === 'pieza' ? Number(i.qty) : 1), 0)
           return (
             <div className={`pk-card ${done ? 'off' : ''} ${r.status === 'pending' ? 'new' : ''}`} key={r.id}>
-              <button type="button" className="pk-top" onClick={() => setOpen((o) => ({ ...o, [r.id]: !o[r.id] }))} aria-expanded={!!open[r.id]} aria-label={`Ver productos del pedido de ${r.name}`}>
+              <button type="button" className="pk-top" onClick={() => setOpen((o) => ({ ...o, [r.id]: !(o[r.id] ?? r.status === 'pending') }))} aria-expanded={open[r.id] ?? r.status === 'pending'} aria-label={`Ver productos del pedido de ${r.name}`}>
                 <span className={`pk-day ${done ? 'done' : isToday ? 'today' : ''}`}>
                   {d ? <><small>{isToday ? 'Hoy' : DIA[d.getDay()]}</small><b>{d.getDate()}</b><small>{MES[d.getMonth()]}</small></> : <Icon name="bag" size={20} />}
                 </span>
@@ -88,7 +84,7 @@ export function OrderList({ rows, filter, service }: { rows: Row[]; filter: stri
                   <small>{n} {n === 1 ? 'art.' : 'arts.'}</small><b>{money(r.total)}</b>
                 </span>
               </button>
-              {open[r.id] ? (
+              {open[r.id] ?? r.status === 'pending' ? (
                 <div className="pk-more">
                   {r.items.map((i, k) => <div key={k}><span>{qtyLabel(i.qty, i.sale_unit)} × {i.title}{i.options?.length ? ` (${i.options.join(', ')})` : ''}{i.notes ? ` · ${i.notes}` : ''}</span><b>{money(i.line_total)}</b></div>)}
                   {type || r.address ? <p><Icon name="pin" size={14} /> {[type, r.address].filter(Boolean).join(' · ')}</p> : null}

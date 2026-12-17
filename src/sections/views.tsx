@@ -26,8 +26,9 @@ import { PushToggle } from '@/components/push'
 import { QrPanel } from '@/components/qr/qr-panel'
 import { PrinterSettings } from '@/components/ticket/printer-settings'
 import { TicketDesigner } from '@/components/ticket/ticket-designer'
-import { AppBar } from '@/components/ui'
-import { folio, initials } from '@/lib/format'
+import { AppBar, FilterMenu } from '@/components/ui'
+import { GroupHead } from '@/components/groups'
+import { folio } from '@/lib/format'
 import { money } from '@/lib/money'
 import { SaleRow } from '@/components/panel/sale-row'
 import type { PubProduct } from '@/components/catalog/catalog-client'
@@ -59,36 +60,51 @@ export function HomeView(p: P<typeof S.loadHome>) {
   const stat = (href: string, n: number, label: string, tone = '') => (
     <Link href={href} className={`hx-stat ${tone} ${n ? 'has' : ''}`} key={label}><b>{n}</b><span>{label}</span></Link>
   )
+  const avg = p.today.count ? tot / p.today.count : 0
+  const qa = (href: string, icon: string, label: string) => (
+    <Link href={href} className="qa2" key={label}><i><Icon name={icon} size={22} /></i><b>{label}</b></Link>
+  )
   return (
     <>
-      <AppBar right={<Link href={`/${p.slug}`} target="_blank" className="ibtn" aria-label="Ver mi página pública"><Icon name="eye" /></Link>}>
-        <div className="abiz">
-          <div className="logo sm" style={p.logo ? { background: `#fff url(${p.logo}) center/cover` } : undefined}>{p.logo ? '' : initials(p.name)}</div>
-          <div style={{ minWidth: 0 }}><b>{hello}, {p.userName.split(' ')[0]}</b><small>{dateLabel}</small></div>
-        </div>
-      </AppBar>
+      <AppBar title={`${hello}, ${p.userName.split(' ')[0]}`} sub={dateLabel}
+        right={<Link href={`/${p.slug}`} target="_blank" className="ibtn" aria-label="Ver mi página pública"><Icon name="eye" /></Link>} />
       <div className="scroll pad hx">
         <div className="hx-main">
-          <section className="hx-hero">
-            <div className="hx-hero-t">
-              <span>Ventas de hoy</span>
-              <span className={`hx-cash ${p.cashOpen ? 'on' : ''}`}><i />{p.cashOpen ? `Caja abierta · ${sameDay(p.cashOpen) ? time(p.cashOpen) : `desde ${new Date(p.cashOpen).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', timeZone: TZ })}`}` : 'Caja cerrada'}</span>
+          <section className="hx-hero hero4">
+            <span className={`hpl ${p.cashOpen ? 'on' : ''}`}>{p.cashOpen ? `Caja abierta · ${sameDay(p.cashOpen) ? time(p.cashOpen) : `desde ${new Date(p.cashOpen).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', timeZone: TZ })}`}` : 'Caja cerrada'}</span>
+            <div className="l">Ventas de hoy</div>
+            <div className="big">{money(p.today.total)}</div>
+            <div className="hs">
+              {p.today.count} {p.today.count === 1 ? 'venta' : 'ventas'}{p.today.count ? ` · ticket promedio ${money(avg)}` : !p.cashOpen ? ' · abre caja para empezar a cobrar' : ''}
+              {trend != null ? <span className={`hx-trend ${trend >= 0 ? 'up' : 'down'}`}> · {trend >= 0 ? '+' : ''}{trend}% vs. ayer</span> : null}
             </div>
-            <div className="hx-amt">{money(p.today.total)}</div>
-            <div className="hx-sub">
-              <span>{p.today.count} {p.today.count === 1 ? 'venta' : 'ventas'}</span>
-              {trend != null ? <span className={`hx-trend ${trend >= 0 ? 'up' : 'down'}`}><Icon name="trend" size={13} /> {trend >= 0 ? '+' : ''}{trend}% vs. ayer</span> : null}
-            </div>
-            {!p.isSuper ? <Link href="/app/pos" className="btn hx-sell"><Icon name="pos" size={19} /> Nueva venta</Link> : null}
           </section>
 
-          <div className="hx-stats">
-            {stat('/app/pedidos', p.due, 'Pedidos por entregar', 'a')}
-            {stat('/app/pedidos?t=web', p.orders, 'Pedidos en línea', 'b')}
-            {p.booking ? stat('/app/citas', p.pending, 'Citas por aprobar', 'c') : stat('/app/ventas?f=devoluciones', p.today.returns, 'Devoluciones hoy', 'c')}
-          </div>
+          {!p.isSuper ? (
+            <div className="qa4">
+              {qa('/app/pos', 'pos', 'Nueva venta')}
+              {p.booking ? qa('/app/citas/nueva', 'calendar', 'Nueva cita') : qa('/app/pos', 'bag', 'Nuevo pedido')}
+              {qa('/app/cotizaciones/nueva', 'doc', 'Nueva cotización')}
+              {p.booking ? qa(p.cashOpen ? '/app/corte' : '/app/pos', 'cash', p.cashOpen ? 'Corte de caja' : 'Abrir caja') : qa('/app/catalogo/nuevo', 'plus', 'Agregar producto')}
+            </div>
+          ) : null}
 
-          <div className="hx-h"><b>Accesos</b></div>
+          <div className="sts">
+            {stat('/app/pedidos', p.due, 'Por entregar', 'a')}
+            {stat('/app/pedidos?t=web', p.orders, 'En línea', 'b')}
+            {p.booking ? stat('/app/citas', p.pending, 'Por aprobar', 'c') : stat('/app/ventas?f=devoluciones', p.today.returns, 'Devoluciones', 'c')}
+          </div>
+        </div>
+
+        <div className="hx-side">
+          <div className="sec"><span>Últimas ventas</span><Link href="/app/ventas" className="lk">Ver todas</Link></div>
+          <div className="sl">
+            {p.recent.map((r) => (
+              <SaleRow key={r.id} href={`/app/ventas/${r.id}`} s={{ folio: r.folio, source: r.source, customer: r.customer, status: r.status, total: r.total, balance: r.balance ?? '0', date: r.date, returned: r.returnedTotal ?? '0', returns: r.returned ? 1 : 0 }} />
+            ))}
+            {p.recent.length === 0 ? <div className="emp">Aún no hay ventas. Toca <b>Nueva venta</b> para empezar.</div> : null}
+          </div>
+          <div className="sec"><span>Accesos</span></div>
           <div className="hx-grid">
             {go('/app/pedidos', 'bag', 'Pedidos', p.orders)}
             {go('/app/ventas', 'receipt', 'Ventas')}
@@ -98,16 +114,6 @@ export function HomeView(p: P<typeof S.loadHome>) {
             {go('/app/catalogo', 'tag', p.catalogWord)}
             {p.booking ? go('/app/citas', 'calendar', 'Agenda', p.pending) : go('/app/empleados', 'users', 'Equipo')}
             {go('/app/negocio', 'store', 'Mi negocio')}
-          </div>
-        </div>
-
-        <div className="hx-side">
-          <div className="hx-h"><b>Últimas ventas</b><Link href="/app/ventas" className="lk">Ver todas</Link></div>
-          <div className="sl">
-            {p.recent.map((r) => (
-              <SaleRow key={r.id} href={`/app/ventas/${r.id}`} s={{ folio: r.folio, source: r.source, customer: r.customer, status: r.status, total: r.total, balance: r.balance ?? '0', date: r.date, returned: r.returnedTotal ?? '0', returns: r.returned ? 1 : 0 }} />
-            ))}
-            {p.recent.length === 0 ? <div className="hx-empty">Aún no hay ventas. Toca <b>Nueva venta</b> para empezar.</div> : null}
           </div>
           <Link href={`/${p.slug}`} target="_blank" className="hx-store">
             <span className="hx-ric"><Icon name="store" size={18} /></span>
@@ -137,10 +143,9 @@ export function CashCutView(p: P<typeof S.loadCashCut>) {
         <CashCut session={p.session} summary={p.summary} moves={p.moves} log={p.log} canClose={p.canClose} businessName={p.businessName} />
         <div className="sec">Historial de cortes</div>
         {p.history.map((h) => (
-          <div className="qcard" key={h.id}>
-            <div className="t"><span className="f">{h.closed} · cerró {h.by}</span>
-              <span className={`st ${h.diff === 0 ? 'aceptada' : h.diff > 0 ? 'espera' : 'cancelada'}`}>{h.diff === 0 ? 'Cuadra' : h.diff > 0 ? `Sobran ${money(h.diff)}` : `Faltan ${money(-h.diff)}`}</span></div>
-            <div className="b"><span>Esperado {money(h.expected)}</span><b>{money(h.counted)}</b></div>
+          <div className="vr2" key={h.id}>
+            <span className="l1"><i style={{ fontSize: 15.5 }}>{h.closed}</i><b>{money(h.counted)}</b><em className={h.diff === 0 ? 'c-ok' : h.diff > 0 ? 'c-w' : 'c-b'}>{h.diff === 0 ? 'Cuadra' : h.diff > 0 ? `Sobran ${money(h.diff)}` : `Faltan ${money(-h.diff)}`}</em></span>
+            <span className="l2"><span>Cerró {h.by} · esperado {money(h.expected)}</span></span>
           </div>
         ))}
         {p.history.length === 0 ? <div className="mut">Aún no hay cortes cerrados.</div> : null}
@@ -290,24 +295,29 @@ export function AccountView(p: P<typeof S.loadAccount>) {
 }
 
 export function QuotesView(p: P<typeof S.loadQuotes> & { filters: [string, string][] }) {
+  const cur = p.filters.find(([k]) => k === p.f)?.[1] ?? 'Todas'
   return (
     <>
       <AppBar back="/app" title="Cotizaciones" />
-      <div className="scroll">
-        <div className="chips">{p.filters.map(([k, l]) => <Link key={k} href={`/app/cotizaciones?f=${k}`} className={`chip ${p.f === k ? 'on' : ''}`}>{l}</Link>)}</div>
-        <div className="pad cards">
-          {p.f === 'papelera' ? <div className="vbox"><Icon name="trash" size={18} /> Las cotizaciones en la papelera se borran definitivamente a los 30 días.</div> : null}
-          {p.rows.map((q) => (
-            <Link href={`/app/cotizaciones/${q.id}`} className="qcard" key={q.id} style={{ display: 'block' }}>
-              <div className="t"><span className="f">{folio('COT', q.folio)}</span><span className={`st ${QUOTE_ST[q.status]?.[0] ?? 'espera'}`}>{QUOTE_ST[q.status]?.[1] ?? 'Por subir'}</span></div>
-              <div className="c">{q.client || 'Sin cliente'}</div>
-              <div className="b"><span className="vig"><Icon name="clock" size={13} /> {q.expires ? `Vigente hasta ${q.expires}` : ''}</span><b>{money(q.total)}</b></div>
-            </Link>
-          ))}
-          {p.rows.length === 0 ? <div className="empty">No hay cotizaciones aquí.</div> : null}
+      <div className="scroll pad">
+        <div className="srow">
+          <FilterMenu label={cur} set={p.f !== 'todas'} title="Ver cotizaciones" items={p.filters.map(([k, l]) => ({ key: k, label: l, on: p.f === k, href: `/app/cotizaciones?f=${k}` }))} />
         </div>
+        {p.f === 'papelera' ? <div className="vbox"><Icon name="trash" size={18} /> Las cotizaciones en la papelera se borran definitivamente a los 30 días.</div> : null}
+        {p.rows.length ? <GroupHead label={`${p.rows.length} ${p.rows.length === 1 ? 'cotización' : 'cotizaciones'}`} total={money(p.rows.reduce((a, q) => a + Number(q.total), 0))} /> : null}
+        {p.rows.map((q) => {
+          const st = QUOTE_ST[q.status]?.[0] ?? 'espera'
+          const tone = st === 'aceptada' ? 'c-ok' : st === 'espera' ? 'c-w' : st === 'cancelada' || st === 'rechazada' ? 'c-b' : st === 'borrador' ? 'c-a' : 'c-m'
+          return (
+            <Link href={`/app/cotizaciones/${q.id}`} className="vr2" key={q.id}>
+              <span className="l1"><i>{folio('COT', q.folio)}</i><b>{money(q.total)}</b><em className={tone}>{QUOTE_ST[q.status]?.[1] ?? 'Por subir'}</em></span>
+              <span className="l2"><span>{q.client || 'Sin cliente'}{q.expires ? ` · Vence ${q.expires}` : ''}</span></span>
+            </Link>
+          )
+        })}
+        {p.rows.length === 0 ? <div className="empty">No hay cotizaciones aquí.</div> : null}
       </div>
-      <Link href="/app/cotizaciones/nueva" className="fab" aria-label="Nueva cotización"><Icon name="plus" size={26} /></Link>
+      <div className="sticky"><Link href="/app/cotizaciones/nueva" className="btn"><Icon name="plus" size={18} /> Nueva cotización</Link></div>
     </>
   )
 }

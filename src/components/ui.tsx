@@ -208,3 +208,36 @@ export function NumPad({ value, onChange, decimals = 3 }: { value: string; onCha
     </div>
   )
 }
+
+/** Botón gris "Filtro ▾" que abre una lista desplegable (en lugar de fichas horizontales). Toma el color de marca si hay un filtro activo. */
+export interface FilterItem { key: string; label: string; on: boolean; href?: string; onClick?: () => void; n?: number }
+export function FilterMenu({ label, items, set, title = 'Filtrar' }: { label: string; items: FilterItem[]; set?: boolean; title?: string }) {
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (!open) return
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [open])
+  return (
+    <>
+      <button type="button" className={`fbtn ${set ? 'set' : ''} ${open ? 'on' : ''}`} onClick={() => setOpen((v) => !v)} aria-haspopup="listbox" aria-expanded={open}>
+        <Icon name="filter" size={17} /> <span>{label}</span> <Icon name="chevD" size={14} />
+      </button>
+      {open ? (
+        <>
+          <div className="dd-dim" onClick={() => setOpen(false)} />
+          <div className="dd" role="listbox" aria-label={title}>
+            <h6>{title}</h6>
+            {items.map((it) => it.href ? (
+              <Link key={it.key} href={it.href} role="option" aria-selected={it.on} className={`cl ${it.on ? 'on' : ''}`} onClick={() => { setOpen(false); it.onClick?.() }}>{it.label}{it.n !== undefined ? <span className="n">{it.n}</span> : null}</Link>
+            ) : (
+              <button type="button" key={it.key} role="option" aria-selected={it.on} className={`cl ${it.on ? 'on' : ''}`} onClick={() => { setOpen(false); it.onClick?.() }}>{it.label}{it.n !== undefined ? <span className="n">{it.n}</span> : null}</button>
+            ))}
+          </div>
+        </>
+      ) : null}
+    </>
+  )
+}
+

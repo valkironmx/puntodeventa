@@ -35,9 +35,17 @@ export function CashCut({ session, summary, moves, log = [], canClose, businessN
   const diff = counted === '' ? null : toCents(counted) - toCents(s.expected)
   return (
     <>
-      <div className="box printable-cut">
-        <div className="prn"><span className="qi"><Icon name="cash" /></span><div><b>{session.device} · turno abierto</b><small>Abrió {session.by} · {session.at}</small></div></div>
-      </div>
+      <section className="hero4 printable-cut">
+        <span className="hpl">Turno abierto</span>
+        <div className="l">Efectivo esperado en caja</div>
+        <div className="big">{money(s.expected)}</div>
+        <div className="hs">{session.device} · abrió {session.by} · {session.at}</div>
+        <div className="hk">
+          <div>Vendido<b>{money(s.sales_total)}</b></div>
+          <div>Ventas<b>{s.sales_count}</b></div>
+          <div>Devuelto<b>{Number(s.refunds_cash ?? 0) + Number(s.refunds_other ?? 0) > 0 ? `−${money(Number(s.refunds_cash ?? 0) + Number(s.refunds_other ?? 0))}` : money(0)}</b></div>
+        </div>
+      </section>
       <div className="sec">Ventas del turno ({s.sales_count})</div>
       <div className="box">
         <div className="kv"><span>Efectivo</span><b>{money(s.sales_cash)}</b></div>

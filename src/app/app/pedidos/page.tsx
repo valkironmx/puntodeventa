@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { PreorderList, type PreorderRow } from '@/components/panel/preorder-list'
+import { Icon } from '@/components/icons'
 import { AppBar } from '@/components/ui'
 import { getCtx } from '@/lib/auth'
 import { loadWebOrders } from '@/lib/sections'
@@ -43,7 +44,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
     }))
     return (
       <>
-        <AppBar back={back} title="Pedidos" right={<Link className="btn sm" href="/app/pos" style={{ width: 'auto', padding: '0 14px' }}>+ Nuevo</Link>} />
+        <AppBar back={back} title="Pedidos" right={<Link className="ibtn acc" href="/app/pos" aria-label="Nuevo pedido"><Icon name="plus" /></Link>} />
         <div className="scroll pad">
           {tabs}
           <PreorderList rows={data} filter={f} canManage={ctx.role !== 'cashier'} />

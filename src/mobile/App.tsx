@@ -6,11 +6,11 @@ import { Component, useEffect, useMemo, useRef, useState, useSyncExternalStore, 
 import { Icon } from '@/components/icons'
 import { PaymentHistory, PaymentSheet } from '@/components/panel/payments'
 import { PreorderList, type PreorderRow } from '@/components/panel/preorder-list'
-import { SaleRow, SALE_FILTERS } from '@/components/panel/sale-row'
+import { SaleGroups, SALE_FILTERS } from '@/components/panel/sale-row'
 import { ReturnSheet } from '@/components/panel/return-sheet'
 import { Pos } from '@/components/pos/pos'
 import { Ticket, type TicketSale } from '@/components/ticket/ticket'
-import { AppBar, DrawerProvider, Field, NotifCtx, Sheet, ToastProvider, useAction, useToast } from '@/components/ui'
+import { AppBar, DrawerProvider, Field, FilterMenu, NotifCtx, Sheet, ToastProvider, useAction, useToast } from '@/components/ui'
 import { exportJpg } from '@/lib/export-image'
 import { printNodeBt, savedPrinter } from '@/lib/printer'
 import { fmtDateTime, folio, initials, qtyLabel, storageUrl } from '@/lib/format'
@@ -421,7 +421,7 @@ function PedidosView({ filter }: { filter: string }) {
   return (
     <>
       <AppBar back={snap.user.role === 'cashier' ? '/app/pos' : '/app'} title="Pedidos"
-        right={<button className="btn sm" style={{ width: 'auto', padding: '0 14px' }} onClick={() => go('/app/pos')} aria-label="Nuevo pedido"><Icon name="plus" size={16} /><span className="hide-xs"> Nuevo</span></button>} />
+        right={<button className="ibtn acc" onClick={() => go('/app/pos')} aria-label="Nuevo pedido"><Icon name="plus" /></button>} />
       <div className="scroll pad">
         <PedidosTabs tab="pos" pending={(snap.pages?.['pedidos-web:pending'] as any)?.pending ?? 0} />
         <PreorderList rows={all} filter={filter} canManage={snap.user.role !== 'cashier'} />
@@ -450,29 +450,27 @@ function VentasView({ filter: raw }: { filter: string }) {
   const owed = live.reduce((a, s) => a + Number(s.balance), 0)
   return (
     <>
-      <AppBar title={<>Ven<span>tas</span></>} />
+      <AppBar title="Ventas" />
       <div className="scroll">
-        <div className="pad">
+        <div className="srow pad">
+          <FilterMenu label={F.find(([k]) => k === filter)?.[1] ?? 'Hoy'} set={filter !== 'hoy'}
+            items={F.map(([k, l]) => ({ key: k, label: l, on: filter === k && !term, onClick: () => go(`/app/ventas?f=${k}`, true) }))} />
           <label className="search">
             <Icon name="search" size={18} />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar folio o cliente" aria-label="Buscar ticket por folio o cliente" />
-            {q ? <button type="button" className="ibtn sm" style={{ border: 0 }} aria-label="Limpiar búsqueda" onClick={() => setQ('')}><Icon name="x" size={14} /></button> : null}
+            {q ? <button type="button" className="ibtn sm" style={{ border: 0, boxShadow: 'none', background: 'none' }} aria-label="Limpiar búsqueda" onClick={() => setQ('')}><Icon name="x" size={14} /></button> : null}
           </label>
         </div>
-        {term ? <div className="pad rt-found"><span>{rows.length ? `${rows.length} resultado${rows.length === 1 ? '' : 's'}` : 'Sin resultados'}</span></div>
-          : <div className="chips">{F.map(([k, l]) => <a key={k} href="#" className={`chip ${filter === k ? 'on' : ''}`} onClick={(e) => { e.preventDefault(); go(`/app/ventas?f=${k}`, true) }}>{l}</a>)}</div>}
+        {term ? <div className="pad rt-found"><span>{rows.length ? `${rows.length} resultado${rows.length === 1 ? '' : 's'}` : 'Sin resultados'}</span></div> : null}
         <div className="pad">
           {!term && rows.length ? (
-            <div className="sl-sum">
-              <span>{filter === 'saldo' ? 'Por cobrar' : filter === 'hoy' ? 'Vendido hoy' : 'Total'}</span>
+            <div className="sum-line">
+              <span>{filter === 'saldo' ? 'Por cobrar' : filter === 'hoy' ? 'Vendido hoy' : 'Total'} · {live.length} {live.length === 1 ? 'venta' : 'ventas'}</span>
               <b>{money(filter === 'saldo' ? owed : sum)}</b>
-              <small>{live.length} {live.length === 1 ? 'venta' : 'ventas'}</small>
             </div>
           ) : null}
           {rows.length ? (
-            <div className="sl">{rows.map((s) => (
-              <SaleRow key={s.id} href={`/app/ventas/${encodeURIComponent(s.id)}`} s={{ folio: s.folio, source: s.source, customer: s.customer, status: s.status, total: s.total, balance: s.balance, date: s.date, returned: s.returned ?? '0', returns: s.returns ?? 0, pending: !!s.pending }} />
-            ))}</div>
+            <SaleGroups hrefOf={(id) => `/app/ventas/${encodeURIComponent(id)}`} rows={rows.map((s) => ({ id: s.id, folio: s.folio, source: s.source, customer: s.customer, status: s.status, total: s.total, balance: s.balance, date: s.date, returned: s.returned ?? '0', returns: s.returns ?? 0, pending: !!s.pending }))} />
           ) : !term ? <div className="empty">{filter === 'hoy' ? 'Aún no hay ventas hoy.' : 'No hay ventas aquí.'}</div> : null}
         </div>
       </div>
