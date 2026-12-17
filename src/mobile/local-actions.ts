@@ -172,6 +172,31 @@ const R: Record<string, (s: Snap, a: any[], op: { id: string; at: string; user?:
     eachPage(s, 'venta:', (p) => { p.ticket.settings = { ...p.ticket.settings, ...d } })
   },
   setQrDestinationAction(s, [, type, url]) { const q = pages(s).qr?.qr; if (q) { q.type = type; q.url = url } },
+  // 2x1 / combos: se ven al instante en el teléfono y en la caja; al subirse, el servidor confirma
+  saveDealAction(s, [d]) {
+    const p = pages(s).promociones
+    const prods: any[] = [...(p?.dealProducts ?? []), ...(s.pos?.products ?? [])]
+    const info = (id: string) => prods.find((x) => x.id === id)
+    const deal = {
+      id: d.id ?? `local-deal:${uuid()}`, name: d.name, kind: d.kind, buy: d.buy ?? null, pay: d.pay ?? null, price: d.price != null ? String(d.price) : null,
+      description: d.description ?? null, starts_on: d.starts_on ?? null, ends_on: d.ends_on ?? null, days: d.days ?? [], from: d.from ?? null, to: d.to ?? null,
+      active: d.active !== false, catalog: d.catalog !== false,
+      items: (d.items ?? []).map((i: any) => { const x = info(i.product_id); return { product_id: i.product_id, qty: i.qty, name: x?.name ?? 'Producto', price: String(x?.sale_price ?? x?.price ?? 0), image: x?.img ?? x?.images?.[0] ?? null } }),
+    }
+    if (p) p.deals = d.id ? (p.deals ?? []).map((x: any) => (x.id === d.id ? deal : x)) : [...(p.deals ?? []), deal]
+    // En la caja solo se actualiza la que ya existe; una nueva se usa al cobrar en cuanto el servidor le da su número
+    if (s.pos && d.id) s.pos.deals = (s.pos.deals ?? []).map((x: any) => (x.id === d.id ? deal : x))
+  },
+  toggleDealAction(s, [id, active]) {
+    const p = pages(s).promociones
+    if (p) p.deals = (p.deals ?? []).map((x: any) => (x.id === id ? { ...x, active } : x))
+    if (s.pos) s.pos.deals = (s.pos.deals ?? []).map((x: any) => (x.id === id ? { ...x, active } : x))
+  },
+  deleteDealAction(s, [id]) {
+    const p = pages(s).promociones
+    if (p) p.deals = (p.deals ?? []).filter((x: any) => x.id !== id)
+    if (s.pos) s.pos.deals = (s.pos.deals ?? []).filter((x: any) => x.id !== id)
+  },
   savePromotionAction(s, [d]) { const p = pages(s).promociones; if (p) p.promos = upsert(p.promos, { ...d }) },
   togglePromotionAction(s, [id, active]) { const p = pages(s).promociones; if (p) p.promos = p.promos.map((x: any) => (x.id === id ? { ...x, active } : x)) },
   deletePromotionAction(s, [id]) { const p = pages(s).promociones; if (p) p.promos = p.promos.filter((x: any) => x.id !== id) },

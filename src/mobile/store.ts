@@ -118,7 +118,12 @@ async function flushUploads() {
     fd.set('file', new File([blob], 'img', { type: u.type })); fd.set('kind', u.kind); fd.set('business_id', u.business_id)
     const r = await nativeFetch(`${state.server}/api/upload`, { method: 'POST', body: fd, headers: { authorization: `Bearer ${state.token}` } })
     const j = await r.json().catch(() => ({}))
-    if (!r.ok) { const e = new Error(j.error ?? 'No se pudo subir una foto'); (e as any).status = r.status; throw e }
+    if (!r.ok) {
+      const e = new Error(j.error ?? 'No se pudo subir una foto'); (e as any).status = r.status
+      if (r.status === 401 || r.status === 403) throw e
+      // Una foto que el servidor no acepta no detiene lo demás: se descarta y se sigue
+      await del(key); continue
+    }
     // La foto ya tiene su ruta real: se reemplaza en todo lo pendiente
     const outbox = JSON.parse(JSON.stringify(state.outbox).split(temp).join(j.path))
     set({ outbox, imgs: { ...state.imgs, [j.path]: u.dataUrl } })
@@ -256,6 +261,27 @@ export async function wipe() {
   await Promise.all([saveCfg(), del('snap'), del('outbox'), del('failed'), del('verifier')])
 }
 
+/**
+ * Sube la cola. Si el servidor rechaza el paquete completo (un dato que ya no acepta), se manda uno por uno:
+ * lo que sí se puede se guarda y lo rechazado queda marcado con su motivo, en lugar de detener todo para siempre.
+ */
+async function sendOps(sending: unknown[]): Promise<{ results: { id: string; ok: boolean; data?: unknown; error?: string }[]; snapshot: any }> {
+  const post = (ops: unknown[]) => api('/api/mobile/sync', { method: 'POST', body: JSON.stringify({ ops }) }, 60_000)
+  const fatal = (e: unknown) => isNetErr(e) || (e as any)?.status === 401 || (e as any)?.status === 403
+  try { return await post(sending) } catch (e) {
+    if (fatal(e)) throw e
+    const results: { id: string; ok: boolean; data?: unknown; error?: string }[] = []
+    let snapshot: any = null
+    for (const op of sending as { id: string }[]) {
+      try { const d = await post([op]); results.push(...d.results); snapshot = d.snapshot } catch (e2) {
+        if (fatal(e2)) throw e2
+        results.push({ id: op.id, ok: false, error: (e2 as Error).message || 'El servidor no lo aceptó' })
+      }
+    }
+    return { results, snapshot: snapshot ?? await api('/api/mobile/snapshot') }
+  }
+}
+
 let syncP: Promise<void> | null = null
 export function sync(): Promise<void> {
   if (!state.token) return Promise.resolve()
@@ -264,13 +290,11 @@ export function sync(): Promise<void> {
     try {
       await flushUploads()
       const sending = state.outbox.map(({ id, kind, payload, at, as }) => ({ id, kind, payload, at, as }))
-      const d = sending.length
-        ? await api('/api/mobile/sync', { method: 'POST', body: JSON.stringify({ ops: sending }) }, 60_000)
-        : { results: [], snapshot: await api('/api/mobile/snapshot') }
+      const d = sending.length ? await sendOps(sending) : { results: [], snapshot: await api('/api/mobile/snapshot') }
       const okIds = new Set<string>(d.results.filter((r: any) => r.ok).map((r: any) => r.id))
       for (const r of d.results) if (r.ok) lastResults[r.id] = r.data
       const failed: Record<string, string> = {}
-      for (const r of d.results) if (!r.ok) failed[r.id] = r.error
+      for (const r of d.results) if (!r.ok) failed[r.id] = r.error ?? "No se pudo completar"
       // Lo que se hizo mientras se sincronizaba se queda en la cola
       const outbox = state.outbox.filter((o) => !okIds.has(o.id))
       base = d.snapshot

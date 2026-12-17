@@ -86,10 +86,11 @@ function DealEditor({ ed, setEd, products, cats }: { ed: Ed; setEd: (e: Ed | nul
   }
   const auto = ed.kind === 'nxm' ? `${ed.buy}x${ed.pay}` : 'Combo'
   const save = async () => {
+    if (ed.id?.startsWith('local-')) return toast('Esta promoción aún se está subiendo. Intenta en un momento.', true)
     if (ed.when === 'sched' && !ed.starts_on && !ed.ends_on && !ed.days.length && !ed.from) return toast('Elige días, horas o fechas, o marca "Siempre"', true)
     const sc = ed.when === 'sched'
     const r = await run(saveDealAction({
-      id: ed.id, name: ed.name.trim() || `${auto} ${products.find((p) => ed.items[p.id])?.name ?? ''}`.trim(), kind: ed.kind,
+      id: ed.id || undefined, name: ed.name.trim() || `${auto} ${products.find((p) => ed.items[p.id])?.name ?? ''}`.trim(), kind: ed.kind,
       buy: ed.kind === 'nxm' ? ed.buy : null, pay: ed.kind === 'nxm' ? ed.pay : null, price: ed.kind === 'combo' ? Number(ed.price) || null : null,
       description: ed.description.trim() || null,
       starts_on: sc ? ed.starts_on || null : null, ends_on: sc ? ed.ends_on || null : null, days: sc ? ed.days : [],
