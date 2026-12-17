@@ -9,6 +9,8 @@ export const sql = g.__sql ?? (g.__sql = postgres(url, {
   // En Vercel: varias consultas a la vez (el pooler de Supabase las reparte); con muy pocas, armar los datos de la app tarda demasiado
   max: process.env.VERCEL ? 8 : 10,
   onnotice: () => {},
+  // En Vercel las funciones se congelan entre visitas: las conexiones viejas se cierran solas para que ninguna consulta se quede colgada
+  idle_timeout: 20, max_lifetime: 60 * 10, connect_timeout: 15,
   ssl: local ? false : 'require',
   prepare: !/:6543\//.test(url),
 }))

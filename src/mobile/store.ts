@@ -214,13 +214,23 @@ export async function login(server: string, email: string, password: string): Pr
     if (state.outbox.length) return `Hay ${state.outbox.length} movimiento(s) sin subir de la otra cuenta. Entra con ella y sincroniza primero.`
   }
   set({ server: s })
+  let stage: 'sesion' | 'datos' | 'guardar' = 'sesion'
   try {
-    const send = (pw: string) => api('/api/mobile/login', { method: 'POST', body: JSON.stringify({ email: email.trim().toLowerCase(), password: pw }) }, 90_000)
+    // 1) La sesión (rápido, como en la página web)  2) los datos esenciales del negocio
+    const send = (pw: string) => api('/api/mobile/login', { method: 'POST', body: JSON.stringify({ email: email.trim().toLowerCase(), password: pw, bare: true }) }, 45_000)
     let d: any
     try { d = await send(password) } catch (e) {
       // El teclado a veces agrega un espacio al final de la contraseña: se intenta sin él
       if ((e as any)?.status === 401 && password !== password.trim() && password.trim()) { d = await send(password.trim()); password = password.trim() } else throw e
     }
+    if (!d.snapshot) {
+      const get = () => nativeFetch(`${s}/api/mobile/snapshot?light=1`, { headers: { authorization: `Bearer ${d.token}` }, signal: AbortSignal.timeout(90_000) })
+        .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error ?? 'No se pudieron descargar los datos'); (e as any).status = r.status; throw e } return j })
+      stage = 'datos'
+      // Un segundo intento si la primera descarga se corta
+      d.snapshot = await get().catch((e) => { if ((e as any)?.status) throw e; return get() })
+    }
+    stage = 'guardar'
     // Si había una sesión de otro negocio, se descarta lo que no se subió de esa sesión
     const same = state.snap?.business?.id === d.snapshot.business.id
     base = d.snapshot
@@ -234,8 +244,11 @@ export async function login(server: string, email: string, password: string): Pr
     return null
   } catch (e) {
     if (!isNetErr(e)) return (e as Error).message
-    // Sin respuesta del servidor: no es la contraseña, es la conexión
-    return 'No se pudo conectar con el servidor. Revisa tu internet e inténtalo de nuevo.'
+    const slow = (e as Error)?.name === 'AbortError' || (e as Error)?.name === 'TimeoutError'
+    // El aviso dice en qué paso falló, para no confundir contraseña, internet y espacio del teléfono
+    if (stage === 'guardar') return `Tu cuenta es correcta, pero no se pudieron guardar los datos en el teléfono (${(e as Error)?.message ?? 'sin espacio'}). Libera espacio e inténtalo de nuevo.`
+    if (stage === 'datos') return slow ? 'Tu cuenta es correcta, pero el servidor tardó demasiado en mandar los datos del negocio. Inténtalo de nuevo en un momento.' : 'Tu cuenta es correcta, pero se cortó la descarga de los datos. Revisa tu internet e inténtalo de nuevo.'
+    return slow ? 'El servidor tardó demasiado en responder. Inténtalo de nuevo.' : 'No se pudo conectar con el servidor. Revisa tu internet e inténtalo de nuevo.'
   }
 }
 
