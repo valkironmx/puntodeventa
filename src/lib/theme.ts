@@ -21,6 +21,8 @@ export function themeVars(accent: string | null | undefined): Record<string, str
     '--yd': `color-mix(in srgb, ${c} 55%, #000)`,
     '--oy': light ? INK : '#fff',
     '--oyi': light ? '#fff' : INK,
+    // Color de marca para texto sobre blanco (en colores claros se oscurece para que se lea)
+    '--at': light ? `color-mix(in srgb, ${c} 42%, #000)` : c,
     '--g': c,
   }
 }

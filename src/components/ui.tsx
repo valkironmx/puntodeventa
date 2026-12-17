@@ -1,5 +1,6 @@
 'use client'
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from './icons'
 
@@ -57,6 +58,18 @@ export function useIsDesktop(): boolean {
   return d
 }
 
+/** Estado de conexión del dispositivo (solo para mostrar el punto en el botón de menú) */
+export function useOnline(): boolean {
+  const [on, setOn] = useState(true)
+  useEffect(() => {
+    const f = () => setOn(navigator.onLine)
+    f()
+    window.addEventListener('online', f); window.addEventListener('offline', f)
+    return () => { window.removeEventListener('online', f); window.removeEventListener('offline', f) }
+  }, [])
+  return on
+}
+
 /* ---------- Notificaciones sin leer (lo provee el panel) ---------- */
 export const NotifCtx = createContext<{ count: number; clear: () => void } | null>(null)
 export const useNotif = () => useContext(NotifCtx)
@@ -78,12 +91,16 @@ export function DrawerProvider({ children, drawer }: { children: ReactNode; draw
   )
 }
 
-export function AppBar({ title, sub, back, right, children }: { title?: ReactNode; sub?: ReactNode; back?: string; right?: ReactNode; children?: ReactNode }) {
+export function AppBar({ title, sub, back, right, children, net }: { title?: ReactNode; sub?: ReactNode; back?: string; right?: ReactNode; children?: ReactNode; net?: boolean }) {
   const openDrawer = useDrawer()
-  const notif = useNotif()
+  // La campana de avisos solo va en Inicio
+  const path = usePathname()
+  const ctx = useNotif()
+  const notif = path === '/app' ? ctx : null
+  const online = useOnline()
   return (
     <header className="appbar">
-      <button className="ibtn menu-btn" onClick={openDrawer} aria-label="Menú"><Icon name="menu" /></button>
+      <button className="ibtn menu-btn" onClick={openDrawer} aria-label={net ? `Menú · ${online ? 'en línea' : 'sin conexión'}` : 'Menú'}><Icon name="menu" />{net ? <i className={`net-dot ${online ? '' : 'off'}`} /> : null}</button>
       {back ? <Link href={back} className="ibtn back-btn" aria-label="Regresar"><Icon name="back" /></Link> : null}
       {children ?? <div className="ttl" style={{ minWidth: 0 }}>{title}{sub ? <small>{sub}</small> : null}</div>}
       {right || notif ? (

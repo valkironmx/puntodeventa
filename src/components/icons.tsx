@@ -2,6 +2,8 @@ import type { CSSProperties } from 'react'
 
 const P: Record<string, string> = {
   menu: 'M4 6h16M4 12h16M4 18h16',
+  filter: 'M4 6h16M7 12h10M10 18h4',
+  box: 'm12 3 8 4.5v9L12 21l-8-4.5v-9L12 3zM12 12l8-4.5M12 12v9M12 12 4 7.5',
   back: 'm15 18-6-6 6-6',
   chevD: 'm6 9 6 6 6-6',
   chevR: 'm9 18 6-6-6-6',
