@@ -363,7 +363,7 @@ function View({ path, query }: { path: string; query: URLSearchParams }) {
   if (path === '/app/cotizaciones') {
     const f = query.get('f') ?? 'todas'
     const data = pg[`cotizaciones:${f}`]
-    const locals = f === 'todas' || f === 'pending' ? (snap.quotes ?? []).filter((q: any) => q.pending).map((q: any) => ({ id: q.id, folio: 0, client: q.client, status: 'local', total: q.total, expires: '' })) : []
+    const locals = f === 'todas' || f === 'pending' ? (snap.quotes ?? []).filter((q: any) => q.pending).map((q: any) => ({ id: q.id, folio: q.folio ?? 0, client: q.client, status: 'local', total: q.total, expires: '' })) : []
     return show(data, (d) => <V.QuotesView {...d} rows={[...locals, ...d.rows.filter((r: any) => !locals.some((l: any) => l.id === r.id))]} filters={QUOTE_FILTERS} />, 'Cotizaciones')
   }
   if (path === '/app/cotizaciones/nueva') return show(pg['cotizacion-productos'], (d) => <V.NewQuoteView {...d} />, 'Nueva cotización', '/app/cotizaciones')
@@ -516,7 +516,7 @@ function VentaDetail({ id }: { id: string }) {
               </div>
             </div>
           ) : (
-            <div className="vbox"><Icon name="refresh" /> {st.online ? 'Subiendo al sistema… El folio se asigna al subirse.' : 'Guardada en el teléfono. Se sube sola cuando haya conexión.'}</div>
+            <div className="vbox"><Icon name="refresh" /> {st.online ? 'Subiendo al sistema…' : 'Guardada en el teléfono. Se sube sola cuando haya conexión.'}{rec.folio ? ` El folio ${folio('V', rec.folio)} es provisional: si otro equipo usó ese número, al subirse se le da el siguiente.` : ''}</div>
           )
         ) : null}
 

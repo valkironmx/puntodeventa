@@ -3,7 +3,7 @@
 import { quoteSchema, saleSchema, preorderEdit, type QuoteInput, type SaleInput, type SaleResult } from '@/lib/sale-schemas'
 import { calcLine, sumLines } from '@/lib/tax'
 import { fromCents, toCents } from '@/lib/money'
-import { enqueue, getState, saleTotals, sync } from './store'
+import { enqueue, getState, nextLocalFolio, saleTotals, sync } from './store'
 import type { Res } from '@/components/ui'
 
 export type { QuoteInput, SaleInput, SaleResult }
@@ -22,8 +22,9 @@ export async function registerSaleAction(input: SaleInput): Promise<Res<SaleResu
     const cashPaid = d.payments.find((p) => p.method === 'cash')?.amount
     const change = d.cash_received && cashPaid ? Math.max(0, toCents(d.cash_received) - toCents(cashPaid)) : 0
     const { appointment_id: _a, ...payload } = d
-    const op = await enqueue('sale', payload, { ...t, change: fromCents(change) })
-    return { ok: true, data: { sale_id: `local:${op.id}`, folio: 0, subtotal: t.subtotal, tax: t.tax, total: t.total, change: fromCents(change) } }
+    const folio = nextLocalFolio('sale')
+    const op = await enqueue('sale', payload, { ...t, change: fromCents(change), folio })
+    return { ok: true, data: { sale_id: `local:${op.id}`, folio, subtotal: t.subtotal, tax: t.tax, total: t.total, change: fromCents(change) } }
   } catch (e) { return fail(e) }
 }
 
@@ -56,14 +57,14 @@ export async function saveQuoteAction(input: QuoteInput): Promise<Res<string>> {
     const lines = d.items.map((i) => ({ i, c: calcLine(toCents(i.unit_price), Number(i.qty), mode, rate) }))
     const doc = sumLines(lines.map((l) => l.c))
     const items = lines.map(({ i, c }) => ({ title: i.title, description: i.description ?? null, qty: i.qty, unit_price: i.unit_price, line_total: fromCents(c.total), sale_unit: i.sale_unit ?? 'pieza' }))
-    const op = await enqueue('quote', d, { subtotal: fromCents(doc.subtotal), tax: fromCents(doc.iva), total: fromCents(doc.total), items })
+    const op = await enqueue('quote', d, { subtotal: fromCents(doc.subtotal), tax: fromCents(doc.iva), total: fromCents(doc.total), items, folio: nextLocalFolio('quote') })
     return { ok: true, data: `local:${op.id}` }
   } catch (e) { return fail(e) }
 }
 
 export async function convertQuoteAction(id: string): Promise<Res> {
   try {
-    await enqueue('convert_quote', id.startsWith('local:') ? { quote_client_id: id.slice(6) } : { quote_id: id })
+    await enqueue('convert_quote', id.startsWith('local:') ? { quote_client_id: id.slice(6) } : { quote_id: id }, { folio: nextLocalFolio('sale') })
     return { ok: true }
   } catch (e) { return fail(e) }
 }

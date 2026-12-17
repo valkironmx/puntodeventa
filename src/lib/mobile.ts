@@ -137,6 +137,9 @@ export async function snapshot(ctx: Ctx) {
     business: { id: b.id, name: b.name, slug: b.slug, mode: b.mode, accent: b.accent_color, logo: b.logo_path, catalogWord: ctx.terms.catalog, itemWord: ctx.terms.item,
       planName: b.is_master ? 'Maestro' : ((await sql`select name from public.plans where code = ${b.plan}`)[0]?.name ?? b.plan), domain: process.env.NEXT_PUBLIC_APP_DOMAIN ?? 'tuapp.com' },
     unread: (await ctx.db((tx) => tx`select public.unread_notifications(${b.id}) as n`))[0].n as number,
+    // Último folio usado: el teléfono numera las ventas y cotizaciones que aún no se suben (folio provisional)
+    counters: (await ctx.db((tx) => tx`select (select coalesce(max(folio), 0) from public.sales where business_id = ${b.id}) as sale,
+      (select coalesce(max(folio), 0) from public.quotes where business_id = ${b.id}) as quote`))[0] as { sale: number; quote: number },
     pos: {
       products: products.map((r) => r.p), cats: cats.map((c) => ({ id: c.id, name: c.name })), rate: Number(b.tax_rate), orderTypes: md.orderTypes, mode: b.mode,
       globalMode: b.tax_mode_global, fieldSuggestions: b.features?.custom_field_labels ?? md.customFields, searchPh: `Buscar ${ctx.terms.item}...`,

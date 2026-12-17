@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // App del teléfono: datos guardados en el dispositivo, cola de lo hecho sin conexión y sincronización.
+import { provisionalFolio } from '@/lib/provisional-folio'
 import { calcLine, sumLines, type TaxMode } from '@/lib/tax'
 import { fromCents, toCents } from '@/lib/money'
 import { applyAction } from './local-actions'
@@ -346,11 +347,11 @@ function applyLocal(snap: Snapshot, op: Op) {
       const status = paid >= total ? 'paid' : paid > 0 ? 'partial' : 'pending'
       const id = `local:${op.id}`
       if (p.extra?.preorder) {
-        snap.preorders = [{ id, folio: 0, customer: p.customer_name ?? 'Cliente', phone: p.extra.phone || null, orderType: p.order_type, deliveryAt: p.extra.delivery_at, deliveredAt: null, status,
+        snap.preorders = [{ id, folio: m.folio ?? 0, provisional: !!m.folio, customer: p.customer_name ?? 'Cliente', phone: p.extra.phone || null, orderType: p.order_type, deliveryAt: p.extra.delivery_at, deliveredAt: null, status,
           total: m.total, paid: money(paid), balance: money(Math.max(0, total - paid)), notes: p.extra.notes || null, fields: p.extra.custom_fields ?? [],
           items: m.items.map((i: any) => ({ title: i.title, qty: i.qty, sale_unit: i.sale_unit, notes: i.notes })), payments: pays, pending: true }, ...(snap.preorders ?? [])]
       }
-      snap.sales = [{ id, folio: 0, source: p.extra?.preorder ? 'encargo' : 'pos', customer: p.customer_name, status, subtotal: m.subtotal, tax: m.tax, total: m.total, paid: money(Math.min(paid, total)),
+      snap.sales = [{ id, folio: m.folio ?? 0, provisional: !!m.folio, source: p.extra?.preorder ? 'encargo' : 'pos', customer: p.customer_name, status, subtotal: m.subtotal, tax: m.tax, total: m.total, paid: money(Math.min(paid, total)),
         balance: money(Math.max(0, total - paid)), date: op.at, deliveryAt: p.extra?.delivery_at ?? null, cashReceived: p.cash_received, change: m.change, items: m.items, payments: pays, pending: true }, ...(snap.sales ?? [])]
       break
     }
@@ -381,7 +382,7 @@ function applyLocal(snap: Snapshot, op: Op) {
       break
     case 'quote': {
       const q = op.payload
-      snap.quotes = [{ id: `local:${op.id}`, folio: 0, client: q.client_name || null, phone: q.client_phone || null, status: 'pending', subtotal: m.subtotal, tax: m.tax, total: m.total,
+      snap.quotes = [{ id: `local:${op.id}`, folio: m.folio ?? 0, provisional: !!m.folio, client: q.client_name || null, phone: q.client_phone || null, status: 'pending', subtotal: m.subtotal, tax: m.tax, total: m.total,
         validDays: q.valid_days, expires: null, date: op.at, notes: q.notes || null, items: m.items, pending: true }, ...(snap.quotes ?? [])]
       break
     }
@@ -393,7 +394,7 @@ function applyLocal(snap: Snapshot, op: Op) {
       const q = snap.quotes?.find((x: any) => x.id === id)
       if (!q) break
       q.status = 'converted'; q.pending = true
-      snap.sales = [{ id: `local:${op.id}`, folio: 0, source: 'quote', customer: q.client, status: 'pending', subtotal: q.subtotal, tax: q.tax, total: q.total, paid: '0.00', balance: q.total,
+      snap.sales = [{ id: `local:${op.id}`, folio: m.folio ?? 0, provisional: !!m.folio, source: 'quote', customer: q.client, status: 'pending', subtotal: q.subtotal, tax: q.tax, total: q.total, paid: '0.00', balance: q.total,
         date: op.at, deliveryAt: null, cashReceived: null, change: null, items: q.items.map((i: any) => ({ ...i, opts: [], list_price: null })), payments: [], pending: true }, ...(snap.sales ?? [])]
       break
     }
@@ -405,6 +406,12 @@ function reapply() {
   for (const op of state.outbox) { try { applyLocal(snap, op) } catch { /* dato viejo */ } }
   set({ snap })
 }
+
+/**
+ * Folio provisional para lo que se guarda en el teléfono y aún no se sube: el siguiente al último conocido
+ * (incluye los provisionales ya dados). Al subirse, el servidor confirma el folio definitivo.
+ */
+export function nextLocalFolio(kind: 'sale' | 'quote'): number { return provisionalFolio(state.snap, kind) }
 
 export async function enqueue(kind: OpKind, payload: Record<string, any>, meta?: Record<string, any>): Promise<Op> {
   const op: Op = { id: uid(), kind, payload, at: nowIso(), as: state.actor?.id, meta: { user: state.actor?.name ?? state.snap?.user?.name, ...meta } }
