@@ -16,8 +16,8 @@
 .m-strip+.appbar,.m-strip~.appbar{padding-top:12px}
 .m-strip{position:relative!important;inset:auto!important;transform:none!important;flex:none;border-radius:0!important;box-shadow:none!important;margin:0!important;height:auto!important}
 /* Menú lateral compacto en el teléfono */
-.m-dfoot{display:flex;gap:6px}
-.m-dfoot .ditem{flex:1;justify-content:center;padding:10px 8px}
+.m-dfoot{display:flex;flex-direction:column;gap:2px}
+.m-dfoot .ditem{flex:none;justify-content:flex-start;min-width:0;padding:0 12px}
 .drawer .ditem{padding-top:11px;padding-bottom:11px}
 .m-login-card h1{font-size:26px;letter-spacing:-.02em;font-weight:800}
 .m-logo{background:var(--g)}

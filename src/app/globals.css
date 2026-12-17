@@ -2653,3 +2653,4 @@ html.kb-open .pp-f{display:none!important}
 .m-login-card{box-shadow:none!important;background:transparent!important;border:0!important}
 .m-logo{border-radius:18px;background:var(--a);color:var(--ao)}
 .screen{--a:var(--y);--ao:var(--oy);--al:color-mix(in srgb,var(--y) 10%,#fff)}
+.drawer{overflow-x:hidden}
