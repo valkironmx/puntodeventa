@@ -1,3 +1,4 @@
+import { Icon } from '@/components/icons'
 import { redirect } from 'next/navigation'
 import { getSession } from '@/lib/auth'
 import { LoginForm } from './form'
@@ -12,7 +13,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <div className="screen card">
       <div className="scroll pad" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', paddingTop: 40 }}>
-        <div className="logo" style={{ background: 'var(--g)', color: '#fff', marginBottom: 22 }}>ta</div>
+        <div className="logo login-logo" aria-hidden><Icon name="pos" size={28} /></div>
         <div className="hi">Entra a tu negocio</div>
         <p className="mut" style={{ margin: '6px 0 24px' }}>Administra tu catálogo, cobra y revisa tus ventas.</p>
         {e === 'cuenta-eliminada' ? <div className="allok" style={{ marginBottom: 12 }}>Tu cuenta fue eliminada.</div> : null}

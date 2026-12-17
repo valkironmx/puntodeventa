@@ -1,3 +1,4 @@
+import { themeVars } from '@/lib/theme'
 import { notFound } from 'next/navigation'
 import { OrderStatus } from '@/components/catalog/order-status'
 import { asUser } from '@/lib/db'
@@ -13,7 +14,7 @@ export default async function OrderPage({ params }: { params: Promise<{ slug: st
   if (!o || !cat || cat.suspended) notFound()
   const b = cat.business
   return (
-    <div className="screen card" style={{ ['--g' as string]: b.accent_color }}>
+    <div className="screen card" style={themeVars(b.accent_color) as React.CSSProperties}>
       <OrderStatus token={token} initial={o} business={{ slug: b.slug, name: b.name, mode: b.mode, logo: storageUrl(b.logo_path), whatsapp: b.contact?.whatsapp || b.contact?.phone || null }} />
     </div>
   )

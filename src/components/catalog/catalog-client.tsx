@@ -1,4 +1,5 @@
 'use client'
+import { applyTheme, themeVars } from '@/lib/theme'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { requestOrderAction } from '@/app/actions/orders'
@@ -55,6 +56,8 @@ export function CatalogClient({ catalog, promos, deals = [], terms, orderTypes, 
   const [showNews, setShowNews] = useState(false)
   const [seenNews, setSeenNews] = useState<string[] | null>(null)
   const newsKey = `novedades:${b.slug}`
+  // Las ventanas emergentes se dibujan fuera de la página: también llevan el color del negocio
+  useEffect(() => { applyTheme(b.accent_color) }, [b.accent_color])
   useEffect(() => { try { setSeenNews(JSON.parse(localStorage.getItem(newsKey) ?? '[]')) } catch { setSeenNews([]) } }, [newsKey])
   const loaded = useRef(false)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -192,7 +195,7 @@ export function CatalogClient({ catalog, promos, deals = [], terms, orderTypes, 
   })()
   const statusChip = status ? <span className="bh-st"><span className="dot" style={status.open ? undefined : { background: '#E5484D' }} /> {status.text}</span> : null
   return (
-    <div className="screen pub" style={{ ['--g' as string]: b.accent_color }}>
+    <div className="screen pub" style={themeVars(b.accent_color) as React.CSSProperties}>
       <div className="scroll" style={{ paddingBottom: 40 }}>
         {/* Encabezado: logotipo y nombre al centro, campana y carrito con contador, y debajo el buscador con filtros */}
         {/* Encabezado: logotipo (si tiene), buscador, campana y carrito con contador */}

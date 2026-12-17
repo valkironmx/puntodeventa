@@ -1,3 +1,4 @@
+import { themeVars } from '@/lib/theme'
 import { redirect } from 'next/navigation'
 import { getSession } from '@/lib/auth'
 import { sql } from '@/lib/db'
@@ -15,7 +16,7 @@ export default async function PinPage() {
   const [b] = await sql`select name, accent_color from public.businesses where id = ${businessId}`
   const staff = await sql`select id, display_name, role from public.memberships where business_id = ${businessId} and active and pin_hash is not null order by role desc, display_name`
   return (
-    <div className="screen card" style={{ ['--g' as string]: b.accent_color }}>
+    <div className="screen card" style={themeVars(b.accent_color) as React.CSSProperties}>
       <div className="scroll pad" style={{ paddingTop: 34 }}>
         <div className="hi">{b.name}</div>
         <p className="mut" style={{ margin: '4px 0 18px' }}>{s.deviceLabel} · ¿Quién atiende?</p>

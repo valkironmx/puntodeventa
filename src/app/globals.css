@@ -2624,3 +2624,32 @@ html.kb-open .pp-f{display:none!important}
 .screen .shead{font-size:13px;font-weight:600;color:var(--m);margin:16px 0 8px}
 .screen .shead b{font-size:13px;font-weight:600}
 .screen .shead small{font-size:13px}
+
+/* ---------- v4 · Catálogo público: tarjeta con foto completa ---------- */
+.pgrid{gap:10px}
+.pgrid .card{position:relative;height:210px;border-radius:22px;overflow:hidden;background:var(--a);box-shadow:none!important;border:0;padding:0!important;color:#fff}
+.pgrid .card>button{position:absolute!important;inset:0;display:flex!important;flex-direction:column;align-items:center;justify-content:center;padding:28px 12px 50px!important;box-sizing:border-box;text-align:center}
+.pgrid .card>button::before{content:'';position:absolute;inset:0;background:rgba(16,16,24,.42);z-index:1}
+.pgrid .card .ph{position:absolute;inset:0;width:100%!important;height:100%!important;border-radius:0!important;margin:0!important;aspect-ratio:auto!important}
+.pgrid .card .ph img{width:100%;height:100%;object-fit:cover}
+.pgrid .card .ph.ph-empty svg{width:96px;height:96px;opacity:.18}
+.pgrid .card .pn{position:relative;z-index:2;color:#fff;font-size:16px;font-weight:650;line-height:1.2;margin:0;-webkit-line-clamp:3}
+.pgrid .card .pd{display:none}
+.pgrid .card .off{position:absolute;top:10px;left:50%;right:auto;transform:translateX(-50%);z-index:3;border-radius:999px;font-size:11.5px;font-weight:700;padding:3px 10px;white-space:nowrap}
+.pgrid .card .off.feat{background:#fff;color:var(--t)}
+.pgrid .card .off.deal{background:var(--a);color:var(--ao)}
+.pgrid .card .prow{position:absolute;left:0;right:0;bottom:12px;z-index:3;display:flex;justify-content:center;align-items:flex-end;padding:0 10px;margin:0;pointer-events:none}
+.pgrid .card .prow>div{color:#fff;text-align:center;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:center;gap:0 4px}
+.pgrid .card .price{color:#fff;font-size:20px;font-weight:700}
+.pgrid .card .strike,.pgrid .card .un,.pgrid .card .dur{color:rgba(255,255,255,.8)}
+.pgrid .card .dur{width:100%;justify-content:center}
+.pgrid .card .add{position:absolute;right:10px;bottom:-2px;pointer-events:auto;width:36px;height:36px;background:#fff;color:var(--t);box-shadow:none}
+.pgrid .card .tagx{position:absolute;right:10px;bottom:4px;pointer-events:auto}
+@media(min-width:768px){.pgrid .card{height:220px}}
+.pgrid .card>button{inset:0!important;top:0!important;bottom:0!important;left:0!important;right:0!important;height:auto!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;box-sizing:border-box!important;text-align:center!important}
+.pgrid .card>button::before{content:''!important;position:absolute!important;inset:0!important;background:rgba(16,16,24,.42)!important;z-index:1!important}
+/* Inicio de sesión */
+.login-logo{background:var(--a)!important;color:var(--ao)!important;margin-bottom:22px;border-radius:18px;display:grid;place-items:center}
+.m-login-card{box-shadow:none!important;background:transparent!important;border:0!important}
+.m-logo{border-radius:18px;background:var(--a);color:var(--ao)}
+.screen{--a:var(--y);--ao:var(--oy);--al:color-mix(in srgb,var(--y) 10%,#fff)}

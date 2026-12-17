@@ -1,3 +1,4 @@
+import { themeVars } from '@/lib/theme'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { CancelButton } from '@/components/booking/cancel-button'
@@ -23,7 +24,7 @@ export default async function ApptStatus({ params }: { params: Promise<{ slug: s
   const pending = a.status === 'pending', good = a.status === 'confirmed' || a.status === 'completed'
   const wa = b.contact?.whatsapp
   return (
-    <div className="screen card" style={{ ['--g' as string]: b.accent_color }}>
+    <div className="screen card" style={themeVars(b.accent_color) as React.CSSProperties}>
       <div className="scroll pad" style={{ paddingTop: 40, textAlign: 'center' }}>
         <div style={{ display: 'grid', placeItems: 'center' }}>
           {pending ? <div className="wait"><Icon name="clock" size={44} /></div>
