@@ -1,12 +1,16 @@
 'use client'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { deleteDealAction, saveDealAction, toggleDealAction } from '@/app/actions/business'
 import { Icon } from '@/components/icons'
 import { Field, Seg, Sheet, Sw, SwRow, useAction, useToast } from '@/components/ui'
 import { dealStatus, dealTag, scheduleText, type Deal } from '@/lib/deals'
 import { moneyShort, toCents } from '@/lib/money'
+import { storageUrl } from '@/lib/format'
+import { norm } from '@/lib/search'
+import { GridTile } from '@/components/pos/grid-tile'
 
-interface Prod { id: string; name: string; price: string; unit: string; emoji: string | null }
+interface Prod { id: string; name: string; price: string; unit: string; emoji: string | null; img?: string | null; cat?: string | null }
+interface Cat { id: string; name: string }
 interface Ed {
   id?: string; name: string; kind: 'nxm' | 'combo'; buy: number; pay: number; price: string; description: string
   when: 'always' | 'sched'; starts_on: string; ends_on: string; days: number[]; from: string; to: string
@@ -26,7 +30,7 @@ const toEd = (d: Deal): Ed => ({
 /** Precio real del combo (suma de lo que incluye) */
 const realOf = (items: Record<string, number>, products: Prod[]) => Object.entries(items).reduce((a, [id, q]) => a + toCents(products.find((p) => p.id === id)?.price) * q, 0)
 
-export function DealManager({ deals, products, canDelete }: { deals: Deal[]; products: Prod[]; canDelete: boolean }) {
+export function DealManager({ deals, products, cats = [], canDelete }: { deals: Deal[]; products: Prod[]; cats?: Cat[]; canDelete: boolean }) {
   const [ed, setEd] = useState<Ed | null>(null)
   const { run, busy } = useAction()
   return (
@@ -61,22 +65,16 @@ export function DealManager({ deals, products, canDelete }: { deals: Deal[]; pro
       </div>
       {deals.length === 0 ? <div className="empty">Aún no tienes promociones. Prueba con un 2x1 o un combo.</div> : null}
       <button className="btn" onClick={() => setEd({ ...EMPTY })}><Icon name="plus" /> Nueva promoción</button>
-      {ed ? <DealEditor ed={ed} setEd={setEd} products={products} /> : null}
+      {ed ? <DealEditor ed={ed} setEd={setEd} products={products} cats={cats} /> : null}
     </>
   )
 }
 
-function DealEditor({ ed, setEd, products }: { ed: Ed; setEd: (e: Ed | null) => void; products: Prod[] }) {
+function DealEditor({ ed, setEd, products, cats }: { ed: Ed; setEd: (e: Ed | null) => void; products: Prod[]; cats: Cat[] }) {
   const { run, busy } = useAction()
   const toast = useToast()
-  const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
   const set = (p: Partial<Ed>) => setEd({ ...ed, ...p })
-  const list = useMemo(() => {
-    const n = q.trim().toLowerCase()
-    const all = products.filter((p) => p.unit === 'pieza' || ed.items[p.id])
-    return n ? all.filter((p) => p.name.toLowerCase().includes(n)) : all
-  }, [products, q, ed.items])
   const chosen = Object.keys(ed.items).length
   const real = realOf(ed.items, products)
   const promo = Math.round(Number(ed.price || 0) * 100)
@@ -101,6 +99,7 @@ function DealEditor({ ed, setEd, products }: { ed: Ed; setEd: (e: Ed | null) => 
     if (r) setEd(null)
   }
   return (
+    <>
     <Sheet title={ed.id ? 'Editar promoción' : 'Nueva promoción'} onClose={() => setEd(null)} top={30}
       footer={<button className="btn" disabled={busy} onClick={save}><Icon name="check" /> Guardar promoción</button>}>
       <div className="dl-step"><span>1</span> ¿Qué tipo de promoción?</div>
@@ -119,30 +118,9 @@ function DealEditor({ ed, setEd, products }: { ed: Ed; setEd: (e: Ed | null) => 
       ) : <p className="hint" style={{ margin: '10px 0 0' }}>Varios productos juntos a un precio especial. El cliente ve el precio real y el de promoción.</p>}
 
       <div className="dl-step"><span>2</span> {ed.kind === 'nxm' ? '¿Qué productos participan?' : '¿Qué incluye el combo?'} {chosen ? <em>{chosen} elegido{chosen === 1 ? '' : 's'}</em> : null}</div>
-      <div className="srow dl-dd">
-        <button type="button" className={`fbtn ${chosen ? 'set' : ''} ${open ? 'on' : ''}`} onClick={() => setOpen((v) => !v)} aria-haspopup="listbox" aria-expanded={open}>
-          <Icon name="tag" size={17} /> <span>{chosen ? `${chosen} producto${chosen === 1 ? '' : 's'} elegido${chosen === 1 ? '' : 's'}` : 'Elegir productos'}</span> <Icon name="chevD" size={14} />
-        </button>
-        {open ? (
-          <>
-            <div className="dd-dim" onClick={() => setOpen(false)} />
-            <div className="dd" role="listbox" aria-multiselectable aria-label="Productos">
-              <input className="inp dl-ddq" placeholder="Buscar producto" value={q} onChange={(e) => setQ(e.target.value)} />
-              <h6>Toca para marcar o quitar</h6>
-              {list.map((p) => {
-                const n = ed.items[p.id] ?? 0
-                return (
-                  <button type="button" key={p.id} role="option" aria-selected={!!n} className={`cl ${n ? 'on' : ''}`} onClick={() => qty(p.id, n ? -n : 1)}>
-                    <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.emoji ? `${p.emoji} ` : ''}{p.name}</span><span className="n">{moneyShort(p.price)}</span>
-                  </button>
-                )
-              })}
-              {list.length === 0 ? <div className="mut" style={{ padding: 10 }}>Sin resultados</div> : null}
-              <button type="button" className="btn sm" style={{ marginTop: 8 }} onClick={() => setOpen(false)}>Listo</button>
-            </div>
-          </>
-        ) : null}
-      </div>
+      <button type="button" className="btn ghost dl-open" onClick={() => setOpen(true)}>
+        <Icon name="plus" size={18} /> {chosen ? 'Agregar o quitar productos' : 'Elegir productos'}
+      </button>
       {chosen ? (
         <div className="dl-picks">
           {products.filter((p) => ed.items[p.id]).map((p) => {
@@ -200,6 +178,60 @@ function DealEditor({ ed, setEd, products }: { ed: Ed; setEd: (e: Ed | null) => 
       <Field label="Descripción (opcional)"><input className="inp" value={ed.description} maxLength={200} onChange={(e) => set({ description: e.target.value })} placeholder="Ej. Válido en sucursal" /></Field>
       <SwRow title="Activa" hint="Apágala para pausarla sin borrarla." on={ed.active} onChange={(v) => set({ active: v })} />
       <SwRow title="Mostrar en mi página" hint="Tus clientes la ven en el catálogo." on={ed.catalog} onChange={(v) => set({ catalog: v })} />
+    </Sheet>
+    {open ? <DealPicker products={products} cats={cats} items={ed.items} combo={ed.kind === 'combo'} onTap={(id) => qty(id, ed.kind === 'combo' ? 1 : (ed.items[id] ? -ed.items[id] : 1))} onLess={(id) => qty(id, -1)} onClose={() => setOpen(false)} /> : null}
+    </>
+  )
+}
+
+/** Ventana para elegir productos como en el punto de venta: fotos, buscador y categorías. Toca para agregar. */
+function DealPicker({ products, cats, items, combo, onTap, onLess, onClose }: {
+  products: Prod[]; cats: Cat[]; items: Record<string, number>; combo: boolean; onTap: (id: string) => void; onLess: (id: string) => void; onClose: () => void
+}) {
+  const [q, setQ] = useState('')
+  const [cat, setCat] = useState('all')
+  // Escape / atrás cierra solo esta ventana, no la promoción de atrás
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); onClose() } }
+    window.addEventListener('keydown', k, true)
+    return () => window.removeEventListener('keydown', k, true)
+  }, [onClose])
+  const usable = products.filter((p) => p.unit === 'pieza' || items[p.id])
+  const usedCats = cats.filter((c) => usable.some((p) => p.cat === c.id))
+  const term = norm(q.trim())
+  const list = usable.filter((p) => (cat === 'all' || (cat === 'on' ? !!items[p.id] : p.cat === cat)) && (!term || norm(p.name).includes(term)))
+  const chosen = Object.keys(items).length
+  return (
+    <Sheet tall className="pick-sheet" title={combo ? '¿Qué incluye el combo?' : '¿Qué productos participan?'} onClose={onClose}
+      footer={<button type="button" className="btn" onClick={onClose}><Icon name="check" /> Listo{chosen ? ` · ${chosen} elegido${chosen === 1 ? '' : 's'}` : ''}</button>}
+      head={
+        <>
+          <label className="search">
+            <Icon name="search" size={18} />
+            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar producto" aria-label="Buscar producto" enterKeyHint="search" />
+            {q ? <button type="button" className="ibtn sm srch-x" aria-label="Limpiar búsqueda" onClick={() => setQ('')}><Icon name="x" size={14} /></button> : null}
+          </label>
+          <div className="chips pick-cats">
+            <button type="button" className={`chip ${cat === 'all' ? 'on' : ''}`} onClick={() => setCat('all')}>Todos</button>
+            {chosen ? <button type="button" className={`chip ${cat === 'on' ? 'on' : ''}`} onClick={() => setCat('on')}>Elegidos · {chosen}</button> : null}
+            {usedCats.map((c) => <button type="button" key={c.id} className={`chip ${cat === c.id ? 'on' : ''}`} onClick={() => setCat(c.id)}>{c.name}</button>)}
+          </div>
+        </>
+      }>
+      <p className="hint" style={{ margin: '0 0 10px' }}>{combo ? 'Toca un producto para agregarlo; tócalo otra vez para sumar otra pieza.' : 'Toca un producto para marcarlo; tócalo otra vez para quitarlo.'}</p>
+      <div className="tiles gtiles pick-grid">
+        {list.map((p) => {
+          const n = items[p.id] ?? 0
+          return (
+            <div key={p.id} className="pick-cell">
+              <GridTile img={storageUrl(p.img ?? null)} name={`${p.emoji ? `${p.emoji} ` : ''}${p.name}`} price={moneyShort(p.price)} sel={!!n} qty={n ? (combo ? n : <Icon name="check" size={14} />) : null}
+                onClick={() => onTap(p.id)} label={n ? (combo ? `${p.name}: ${n}. Agregar otra` : `Quitar ${p.name}`) : `Agregar ${p.name}`} />
+              {combo && n ? <button type="button" className="pick-less" aria-label={`Quitar una pieza de ${p.name}`} onClick={() => onLess(p.id)}><Icon name="minus" size={16} /></button> : null}
+            </div>
+          )
+        })}
+      </div>
+      {list.length === 0 ? <div className="empty">{usable.length ? 'Sin resultados. Prueba con otra palabra o categoría.' : 'Aún no hay productos por pieza en tu catálogo.'}</div> : null}
     </Sheet>
   )
 }

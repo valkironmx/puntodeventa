@@ -345,7 +345,18 @@ function View({ path, query }: { path: string; query: URLSearchParams }) {
   if (path === '/app/catalogo') return show(pg.catalogo, (d) => <V.CatalogView {...d} />, snap.business.catalogWord)
   if (path.startsWith('/app/catalogo/')) return show(pg[`producto:${seg('/app/catalogo/')}`], (d) => <V.ProductView {...d} />, snap.business.catalogWord, '/app/catalogo')
   if (path === '/app/categorias') return show(pg.categorias, (d) => <V.CategoriesView {...d} />, 'Categorías', '/app/catalogo')
-  if (path === '/app/promociones') return show(pg.promociones, (d) => <V.PromotionsView {...d} />, 'Promociones')
+  if (path === '/app/promociones') {
+    // Productos para elegir en 2x1 y combos: se completan con los del punto de venta (fotos y categorías, y por si el servidor no los manda)
+    const pos: any[] = snap.pos?.products ?? []
+    const fromPos = (p: any) => ({ id: p.id, name: p.name, price: String(p.sale_price ?? p.price), unit: p.sale_unit, emoji: p.emoji ?? null, img: p.images?.[0] ?? null, cat: p.category_id ?? null })
+    const merge = (d: any) => {
+      const base: any[] = d.dealProducts?.length ? d.dealProducts : pos.map(fromPos)
+      const extra = pos.filter((p) => !base.some((b) => b.id === p.id)).map(fromPos)
+      return { ...d, dealProducts: [...base.map((b) => { const p = pos.find((x) => x.id === b.id); return p ? { ...fromPos(p), ...b, img: b.img ?? p.images?.[0] ?? null, cat: b.cat ?? p.category_id ?? null } : b }), ...extra],
+        dealCats: d.dealCats?.length ? d.dealCats : snap.pos?.cats ?? [] }
+    }
+    return show(pg.promociones, (d) => <V.PromotionsView {...merge(d)} />, 'Promociones')
+  }
   if (path === '/app/personalizar') return show(pg.personalizar, (d) => <V.CustomizeView {...d} />, 'Personalizar')
   if (path === '/app/qr') return show(pg.qr, (d) => <V.QrView {...d} />, 'Mi código QR')
   if (path === '/app/ticket') return show(pg.ticket, (d) => <V.TicketView {...d} />, 'Diseño del ticket')

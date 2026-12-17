@@ -112,7 +112,9 @@ export async function loadPromotions(ctx: Ctx) {
   const b = ctx.business
   const [promos, products, deals] = await ctx.db(async (tx) => [
     await tx`select id, title, description, image_path, button_label, product_id, active from public.promotions where business_id = ${b.id} order by position, created_at`,
-    await tx`select id, name, show_in_catalog, coalesce(sale_price, price) as price, sale_unit, emoji from public.products where business_id = ${b.id} and active and deleted_at is null order by name`,
+    await tx`select p.id, p.name, p.show_in_catalog, coalesce(p.sale_price, p.price) as price, p.sale_unit, p.emoji, p.category_id,
+      (select path from public.product_images i where i.product_id = p.id order by position limit 1) as img
+      from public.products p where p.business_id = ${b.id} and p.active and p.deleted_at is null order by p.name`,
     (await tx`select public.deals_json(${b.id}) as d`)[0].d as Deal[],
   ] as const)
   return {
@@ -120,7 +122,8 @@ export async function loadPromotions(ctx: Ctx) {
     promos: promos.map((p) => ({ id: p.id, title: p.title, description: p.description, image_path: p.image_path, button_label: p.button_label, product_id: p.product_id, active: p.active })),
     products: products.filter((p) => p.show_in_catalog).map((p) => ({ id: p.id as string, name: p.name as string })),
     deals: deals as Deal[], canManage: ctx.role !== 'cashier',
-    dealProducts: products.map((p) => ({ id: p.id as string, name: p.name as string, price: String(p.price), unit: p.sale_unit as string, emoji: p.emoji as string | null })),
+    dealProducts: products.map((p) => ({ id: p.id as string, name: p.name as string, price: String(p.price), unit: p.sale_unit as string, emoji: p.emoji as string | null, img: (p.img ?? null) as string | null, cat: (p.category_id ?? null) as string | null })),
+    dealCats: (await ctx.db((tx) => tx`select id, name from public.categories where business_id = ${b.id} order by position, name`)).map((c) => ({ id: c.id as string, name: c.name as string })),
   }
 }
 
