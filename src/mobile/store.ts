@@ -188,10 +188,28 @@ const saveCfg = () => put('cfg', { server: state.server, token: state.token, las
 const saveData = () => Promise.all([put('snap', base), put('outbox', state.outbox), put('failed', state.failed)])
 
 /* ---------- Red ---------- */
+/**
+ * Abre la conexión con el servidor antes de una llamada importante. En redes que pierden paquetes, abrir una conexión
+ * puede tardar de 1 a 30 s; aquí se intenta varias veces con espera corta (un intento nuevo casi siempre entra al momento)
+ * y la conexión queda abierta para la llamada real.
+ */
+let warmAt = 0
+async function warm(server: string) {
+  if (Date.now() - warmAt < 15_000) return
+  for (let i = 0; i < 6; i++) {
+    try {
+      await nativeFetch(`${server}/sw.js?w=${Date.now()}`, { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(i < 3 ? 3500 : 7000) })
+      warmAt = Date.now()
+      return
+    } catch { /* se intenta de nuevo */ }
+  }
+}
 async function api(path: string, init: RequestInit = {}, timeout = 25_000) {
+  await warm(state.server)
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), timeout)
   try {
     const r = await nativeFetch(`${state.server}${path}`, { ...init, signal: ctl.signal, headers: { 'content-type': 'application/json', ...(state.token ? { authorization: `Bearer ${state.token}` } : {}), ...(init.headers ?? {}) } })
+    warmAt = Date.now()
     const data = await r.json().catch(() => ({}))
     if (!r.ok) { const e = new Error(data.error ?? 'No se pudo completar'); (e as any).status = r.status; throw e }
     return data
@@ -219,12 +237,12 @@ export async function login(server: string, email: string, password: string): Pr
     // 1) La sesión (rápido, como en la página web)  2) los datos esenciales del negocio
     const send = (pw: string) => api('/api/mobile/login', { method: 'POST', body: JSON.stringify({ email: email.trim().toLowerCase(), password: pw, bare: true }) }, 45_000)
     let d: any
-    try { d = await send(password) } catch (e) {
+    try { d = await send(password).catch((e) => { if ((e as any)?.status) throw e; warmAt = 0; return send(password) }) } catch (e) {
       // El teclado a veces agrega un espacio al final de la contraseña: se intenta sin él
       if ((e as any)?.status === 401 && password !== password.trim() && password.trim()) { d = await send(password.trim()); password = password.trim() } else throw e
     }
     if (!d.snapshot) {
-      const get = () => nativeFetch(`${s}/api/mobile/snapshot?light=1`, { headers: { authorization: `Bearer ${d.token}` }, signal: AbortSignal.timeout(90_000) })
+      const get = () => warm(s).then(() => nativeFetch(`${s}/api/mobile/snapshot?light=1`, { headers: { authorization: `Bearer ${d.token}` }, signal: AbortSignal.timeout(90_000) }))
         .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error ?? 'No se pudieron descargar los datos'); (e as any).status = r.status; throw e } return j })
       stage = 'datos'
       // Un segundo intento si la primera descarga se corta
