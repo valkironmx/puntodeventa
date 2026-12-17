@@ -173,11 +173,15 @@ export async function boot() {
   pinFails = (await get<typeof pinFails>('pinfail')) ?? pinFails
   const [snap, outbox, failed, imgs] = await Promise.all([get('snap'), get<Op[]>('outbox'), get<Record<string, string>>('failed'), allImgs()])
   base = snap ?? null
-  set({ ready: true, server: (cfg?.token && cfg.server) || state.server, token: cfg?.token ?? null, lastSync: cfg?.lastSync ?? null, snap: snap ?? null, outbox: outbox ?? [], failed: failed ?? {}, imgs, locked: !!cfg?.locked, actor: cfg?.actor ?? null, authMsg: cfg?.authMsg ?? null, authError: !!cfg?.authMsg })
+  // El servidor es siempre el de esta versión de la app: una sesión iniciada con una dirección vieja (que ya no existe) se muda sola.
+  // Si la sesión no sirve en el servidor nuevo, la app pide entrar otra vez (lo pendiente se conserva para la misma cuenta).
+  const moved = !!(cfg?.server && state.server && cfg.server.replace(/\/$/, '') !== state.server)
+  set({ ready: true, server: state.server || cfg?.server || '', token: cfg?.token ?? null, lastSync: cfg?.lastSync ?? null, snap: snap ?? null, outbox: outbox ?? [], failed: failed ?? {}, imgs, locked: !!cfg?.locked, actor: cfg?.actor ?? null, authMsg: cfg?.authMsg ?? null, authError: !!cfg?.authMsg })
   reapply()
   window.addEventListener('online', () => { set({ online: true }); void sync() })
   window.addEventListener('offline', () => set({ online: false }))
   setInterval(() => { if (state.token && (state.outbox.length || Date.now() - new Date(state.lastSync ?? 0).getTime() > 5 * 60_000)) void sync() }, 45_000)
+  if (moved) await saveCfg()
   if (state.token) void sync()
 }
 const saveCfg = () => put('cfg', { server: state.server, token: state.token, lastSync: state.lastSync, locked: state.locked, actor: state.actor, authMsg: state.authMsg })
@@ -255,8 +259,10 @@ export async function pinLogin(id: string, pin: string): Promise<string | null> 
 export async function logout() {
   if (!verifier) {
     // Sesión iniciada antes de esta versión: no hay con qué comprobar la contraseña sin internet
-    if (!state.online) { alert('Para poder salir y volver a entrar sin internet, inicia sesión una vez más cuando tengas conexión.'); return }
-    try { await api('/api/mobile/logout', { method: 'POST', body: '{}' }, 8000) } catch { alert('Sin conexión: intenta salir más tarde.'); return }
+    // Sesión de una versión anterior: para volver a entrar se necesitará internet (después ya funcionará sin conexión)
+    try { await api('/api/mobile/logout', { method: 'POST', body: '{}' }, 8000) } catch {
+      if (!confirm('No se pudo avisar al servidor. Puedes salir de todos modos: para volver a entrar necesitarás internet. Lo que no se ha subido se conserva si entras con la misma cuenta. ¿Salir?')) return
+    }
     set({ token: null, actor: null })
     await saveCfg()
     return

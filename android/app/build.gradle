@@ -12,8 +12,8 @@ android {
         applicationId "mx.tuapp.pos"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 44
-        versionName "1.43"
+        versionCode 45
+        versionName "1.44"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // Tráfico sin cifrar (http://) solo cuando la app apunta a esta Mac (pruebas); con el servidor https queda bloqueado
         def target = (System.getenv("CAP_DEV_URL") ?: System.getenv("CAP_SERVER_URL") ?: "")
