@@ -8,6 +8,7 @@ import { moneyShort, toCents } from '@/lib/money'
 import { storageUrl } from '@/lib/format'
 import { norm } from '@/lib/search'
 import { GridTile } from '@/components/pos/grid-tile'
+import { markSaved } from '@/components/leave-guard'
 
 interface Prod { id: string; name: string; price: string; unit: string; emoji: string | null; img?: string | null; cat?: string | null }
 interface Cat { id: string; name: string }
@@ -56,8 +57,11 @@ export function DealManager({ deals, products, cats = [], canDelete }: { deals: 
               <div className="dl-side">
                 <span className={`dl-st ${st.key}`}>{st.label}</span>
                 <Sw on={d.active !== false} label="Activa" onChange={(v) => run(toggleDealAction(d.id, v), v ? 'Promoción activada' : 'Promoción pausada')} />
-                {canDelete ? <button className="ibtn sm" style={{ color: '#C53030' }} disabled={busy} aria-label="Eliminar"
-                  onClick={() => confirm(`¿Eliminar la promoción "${d.name}"? Las ventas que ya la usaron no cambian.`) && run(deleteDealAction(d.id), 'Promoción eliminada')}><Icon name="trash" size={15} /></button> : null}
+              </div>
+              <div className="dl-acts">
+                <button type="button" className="btn ghost sm" onClick={() => setEd(toEd(d))}><Icon name="edit" size={16} /> Editar</button>
+                {canDelete ? <button type="button" className="btn ghost sm dl-del" disabled={busy}
+                  onClick={() => confirm(`¿Borrar la promoción "${d.name}"? Las ventas que ya la usaron no cambian.`) && run(deleteDealAction(d.id), 'Promoción borrada')}><Icon name="trash" size={16} /> Borrar</button> : null}
               </div>
             </div>
           )
@@ -65,12 +69,12 @@ export function DealManager({ deals, products, cats = [], canDelete }: { deals: 
       </div>
       {deals.length === 0 ? <div className="empty">Aún no tienes promociones. Prueba con un 2x1 o un combo.</div> : null}
       <button className="btn" onClick={() => setEd({ ...EMPTY })}><Icon name="plus" /> Nueva promoción</button>
-      {ed ? <DealEditor ed={ed} setEd={setEd} products={products} cats={cats} /> : null}
+      {ed ? <DealEditor ed={ed} setEd={setEd} products={products} cats={cats} canDelete={canDelete} /> : null}
     </>
   )
 }
 
-function DealEditor({ ed, setEd, products, cats }: { ed: Ed; setEd: (e: Ed | null) => void; products: Prod[]; cats: Cat[] }) {
+function DealEditor({ ed, setEd, products, cats, canDelete }: { ed: Ed; setEd: (e: Ed | null) => void; products: Prod[]; cats: Cat[]; canDelete: boolean }) {
   const { run, busy } = useAction()
   const toast = useToast()
   const [open, setOpen] = useState(false)
@@ -178,6 +182,12 @@ function DealEditor({ ed, setEd, products, cats }: { ed: Ed; setEd: (e: Ed | nul
       <Field label="Descripción (opcional)"><input className="inp" value={ed.description} maxLength={200} onChange={(e) => set({ description: e.target.value })} placeholder="Ej. Válido en sucursal" /></Field>
       <SwRow title="Activa" hint="Apágala para pausarla sin borrarla." on={ed.active} onChange={(v) => set({ active: v })} />
       <SwRow title="Mostrar en mi página" hint="Tus clientes la ven en el catálogo." on={ed.catalog} onChange={(v) => set({ catalog: v })} />
+      {ed.id && canDelete ? (
+        <button type="button" className="btn ghost dl-del dl-del-full" disabled={busy}
+          onClick={async () => { if (confirm(`¿Borrar la promoción "${ed.name || 'sin nombre'}"? Las ventas que ya la usaron no cambian.`) && await run(deleteDealAction(ed.id!), 'Promoción borrada')) { markSaved(); setEd(null) } }}>
+          <Icon name="trash" size={17} /> Borrar promoción
+        </button>
+      ) : null}
     </Sheet>
     {open ? <DealPicker products={products} cats={cats} items={ed.items} combo={ed.kind === 'combo'} onTap={(id) => qty(id, ed.kind === 'combo' ? 1 : (ed.items[id] ? -ed.items[id] : 1))} onLess={(id) => qty(id, -1)} onClose={() => setOpen(false)} /> : null}
     </>
