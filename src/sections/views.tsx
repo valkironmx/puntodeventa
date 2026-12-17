@@ -66,7 +66,7 @@ export function HomeView(p: P<typeof S.loadHome>) {
   )
   return (
     <>
-      <AppBar title={`${hello}, ${p.userName.split(' ')[0]}`} sub={dateLabel}
+      <AppBar title={`Hola, ${p.userName.split(' ')[0]}`} sub={`${hello} · ${dateLabel}`}
         right={<Link href={`/${p.slug}`} target="_blank" className="ibtn" aria-label="Ver mi página pública"><Icon name="eye" /></Link>} />
       <div className="scroll pad hx">
         <div className="hx-main">
@@ -381,14 +381,14 @@ export function AppointmentsView(p: P<typeof S.loadAppointments>) {
           ))}
         </div>
         {p.manage && p.staff.length > 1 ? (
-          <div className="chips" style={{ paddingLeft: 0, paddingRight: 0 }}>
-            <Link href={qs(p.day, null)} className={`chip ${!p.person ? 'on' : ''}`}>Todos</Link>
-            {p.staff.map((s) => <Link key={s.id} href={qs(p.day, s.id)} className={`chip ${p.person === s.id ? 'on' : ''}`}>{s.name}</Link>)}
+          <div className="srow" style={{ margin: '12px 0 4px' }}>
+            <FilterMenu label={p.staff.find((s) => s.id === p.person)?.name ?? 'Todos'} set={!!p.person} title="Ver la agenda de"
+              items={[{ key: 'all', label: 'Todos', on: !p.person, href: qs(p.day, null) }, ...p.staff.map((s) => ({ key: s.id, label: s.name, on: p.person === s.id, href: qs(p.day, s.id) }))]} />
           </div>
         ) : <div style={{ height: 14 }} />}
         <ApptList pending={p.pending} agenda={p.agenda} isToday={p.day === p.today} businessName={p.businessName} />
       </div>
-      {p.manage ? <Link href={`/app/citas/nueva?d=${p.day}`} className="fab" aria-label="Nueva cita"><Icon name="plus" size={26} /></Link> : null}
+      {p.manage ? <div className="sticky"><Link href={`/app/citas/nueva?d=${p.day}`} className="btn" aria-label="Nueva cita"><Icon name="plus" size={18} /> Nueva cita</Link></div> : null}
     </>
   )
 }

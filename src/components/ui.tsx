@@ -183,10 +183,10 @@ export function Field({ label, children, hint }: { label: string; children: Reac
 
 /** Foto o, si no hay, inicial del nombre sobre el tinte del color del negocio */
 export function Ph({ src, name, className, style }: { src?: string | null; name?: string | null; className?: string; style?: React.CSSProperties }) {
-  const ini = (name ?? '').replace(/[^\p{L}\p{N}\s]/gu, '').trim().split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase()
+  // Sin foto: fondo de la marca con un ícono tenue (sin iniciales)
   return (
-    <div className={`ph ${src ? '' : 'ph-empty'} ${className ?? ''}`} style={style}>
-      {src ? <img src={src} alt="" loading="lazy" /> : ini ? <span className="ph-ini">{ini}</span> : <Icon name="image" size={22} />}
+    <div className={`ph ${src ? '' : 'ph-empty'} ${className ?? ''}`} style={style} title={src ? undefined : name ?? undefined}>
+      {src ? <img src={src} alt="" loading="lazy" /> : <Icon name="box" size={22} />}
     </div>
   )
 }
