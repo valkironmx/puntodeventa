@@ -2809,3 +2809,7 @@ html.kb-open .pp-f{display:none!important}
 .pp-step button:last-child{background:var(--a);color:var(--ao,#fff)}
 .pp-step button:disabled{opacity:.35}
 .pp-step b{min-width:22px;text-align:center;font-size:17px}
+.pp-row.off{opacity:.6;background:var(--f)}
+.pp-manage{margin-top:16px;width:100%}
+@media(max-width:420px){.pos-promo-btn{padding:0 12px}.pos-promo-btn span{display:none}}
+.pos-promo-btn{background:var(--al)!important;color:var(--at)!important}

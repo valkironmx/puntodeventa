@@ -15,7 +15,7 @@ import { fmtDateTime, folio, qtyLabel, storageUrl, unitSuffix, waLink } from '@/
 import { ORDER_TYPE_LABELS } from '@/lib/mode-defaults'
 import { centsMoney, fromCents, toCents } from '@/lib/money'
 import { calcLine, sumLines, type TaxMode } from '@/lib/tax'
-import { applyNxm, dealTag, isLive, type Deal } from '@/lib/deals'
+import { applyNxm, dealStatus, dealTag, isLive, scheduleText, type Deal } from '@/lib/deals'
 import { printTicketBt, savedPrinter } from '@/lib/printer'
 
 interface Line { key: string; product_id: string | null; option_ids: string[]; title: string; unit: number; list?: number; qty: number; saleUnit: string; mode: TaxMode; opts: string[]; notes: string
@@ -358,7 +358,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
     </div>
   ) : null
   const catName = cat === 'all' ? 'Todos' : cat === 'promos' ? 'Promos' : cats.find((c) => c.id === cat)?.name ?? 'Todos'
-  const hasPromos = liveCombos.length > 0 || nxmTag.size > 0
+  const hasPromos = true
   const iconFor = mode === 'service' ? 'scissors' : mode === 'food' ? 'utensils' : 'box'
 
   return (
@@ -387,7 +387,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
             <div className="dd" role="listbox" aria-label="Categorías">
               <h6>Categorías</h6>
               <button type="button" role="option" aria-selected={cat === 'all'} className={`cl ${cat === 'all' ? 'on' : ''}`} onClick={() => { setCat('all'); setCatMenu(false) }}>Todos <span className="n">{products.length}</span></button>
-              {hasPromos ? <button type="button" role="option" aria-selected={cat === 'promos'} className={`cl ${cat === 'promos' ? 'on' : ''}`} onClick={() => { setCatMenu(false); setPromoPick(true) }}>Promociones <span className="n">{liveCombos.length + nxmTag.size}</span></button> : null}
+              {hasPromos ? <button type="button" role="option" aria-selected={cat === 'promos'} className={`cl ${cat === 'promos' ? 'on' : ''}`} onClick={() => { setCatMenu(false); setPromoPick(true) }}>Promociones <span className="n">{liveCombos.length + nxmTag.size || ''}</span></button> : null}
               {cats.map((c) => {
                 const n = products.filter((p) => p.category_id === c.id).length
                 if (!n) return null
@@ -401,7 +401,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
         <Sheet tall title="Promociones" onClose={() => setPromoPick(false)}
           footer={<button type="button" className="btn" onClick={() => setPromoPick(false)}><Icon name="check" /> Listo{count ? ` · ${count} ${count === 1 ? 'artículo' : 'artículos'}` : ''}</button>}>
           <p className="hint" style={{ margin: '0 0 12px' }}>Elige cuántas promociones quieres: los productos se cargan solos a la {preorder ? 'orden' : quote ? 'cotización' : 'cuenta'}.</p>
-          {liveCombos.length === 0 && nxmTag.size === 0 ? <div className="empty">No hay promociones activas en este momento.</div> : null}
+          {liveCombos.length === 0 && nxmTag.size === 0 ? <div className="empty">{deals.length ? 'Ninguna promoción está activa en este momento.' : 'Aún no tienes promociones.'}</div> : null}
           <div className="pp-list">
             {liveCombos.map((d) => {
               const l = comboLine(d)
@@ -433,6 +433,20 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
               )
             }))}
           </div>
+          {deals.some((d) => !liveIds.has(d.id)) ? (
+            <>
+              <h6 className="pp-h">No disponibles ahora</h6>
+              <div className="pp-list">
+                {deals.filter((d) => !liveIds.has(d.id)).map((d) => (
+                  <div key={d.id} className="pp-row off">
+                    <span className="pp-img"><Icon name="tag" size={22} /></span>
+                    <span className="pp-txt"><b>{d.name} <em>{dealTag(d)}</em></b><small>{dealStatus(d, at).label} · {scheduleText(d)}</small></span>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : null}
+          {mode !== undefined ? <Link href="/app/promociones" className="btn ghost pp-manage" onClick={() => setPromoPick(false)}><Icon name="edit" size={17} /> Crear o editar promociones</Link> : null}
         </Sheet>
       ) : null}
       {!desktop && !paying && !done && !quoteDone ? (
