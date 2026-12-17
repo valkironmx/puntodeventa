@@ -4,7 +4,6 @@ import { setCashDeviceAction } from '@/app/actions/auth'
 import { inviteEmployeeAction, updateEmployeeAction } from '@/app/actions/staff'
 import { Icon } from '@/components/icons'
 import { Field, Seg, Sheet, Sw, useAction, useToast } from '@/components/ui'
-import { initials } from '@/lib/format'
 import { ROLE_CLASS, ROLE_LABEL } from '@/lib/permissions'
 
 interface S { id: string; name: string; role: string; active: boolean; hasPin: boolean; email: string; invite: string | null }
@@ -28,7 +27,7 @@ export function Staff({ staff, canEdit, cashDevice }: { staff: S[]; canEdit: boo
       <div className="box">
         {staff.map((m) => (
           <div className="emp" key={m.id} style={m.active ? undefined : { opacity: 0.5 }}>
-            <div className="av">{initials(m.name)}</div>
+            <div className="av"><Icon name="user" size={19} /></div>
             <div style={{ minWidth: 0, flex: 1 }}>
               <div className="nm"><b>{m.name}</b><span className={`st ${ROLE_CLASS[m.role]}`}>{ROLE_LABEL[m.role]}</span></div><small>{m.email}{m.active ? '' : ' · desactivado'}{m.hasPin ? ' · con PIN' : ''}</small>
               {m.invite ? <button onClick={() => copy(m.invite!)} style={{ border: 0, background: 'none', padding: 0, cursor: 'pointer' }} className="lk">Invitación pendiente · copiar enlace</button> : null}

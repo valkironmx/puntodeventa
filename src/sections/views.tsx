@@ -102,7 +102,7 @@ export function HomeView(p: P<typeof S.loadHome>) {
             {p.recent.map((r) => (
               <SaleRow key={r.id} href={`/app/ventas/${r.id}`} s={{ folio: r.folio, source: r.source, customer: r.customer, status: r.status, total: r.total, balance: r.balance ?? '0', date: r.date, returned: r.returnedTotal ?? '0', returns: r.returned ? 1 : 0 }} />
             ))}
-            {p.recent.length === 0 ? <div className="emp">Aún no hay ventas. Toca <b>Nueva venta</b> para empezar.</div> : null}
+            {p.recent.length === 0 ? <div className="emp0">Aún no hay ventas. Toca <b>Nueva venta</b> para empezar.</div> : null}
           </div>
           <div className="sec"><span>Accesos</span></div>
           <div className="hx-grid">
