@@ -20,7 +20,8 @@ export type Tx = postgres.TransactionSql
 /** Ejecuta consultas con RLS activo, como lo hace Supabase: rol `authenticated` (o `anon`) + auth.uid(). */
 export async function asUser<T>(uid: string | null, fn: (tx: Tx) => Promise<T>): Promise<T> {
   return (await sql.begin(async (tx) => {
-    await tx`select set_config('request.jwt.claim.sub', ${uid ?? ''}, true)`
+    // Ninguna consulta puede quedarse esperando sin fin (p. ej. por un bloqueo): a los 20 s se cancela
+    await tx`select set_config('request.jwt.claim.sub', ${uid ?? ''}, true), set_config('statement_timeout', '20000', true)`
     // Supabase también lee auth.uid() desde request.jwt.claims
     await tx`select set_config('request.jwt.claims', ${JSON.stringify(uid ? { sub: uid, role: 'authenticated' } : { role: 'anon' })}, true)`
     await tx.unsafe(uid ? 'set local role authenticated' : 'set local role anon')

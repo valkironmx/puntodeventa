@@ -99,22 +99,36 @@ export async function ctxFromToken(token: string): Promise<Ctx> {
 }
 
 /* ---------- Paquete de datos para trabajar sin conexión ---------- */
+/**
+ * Límite de tiempo por parte: si una consulta o sección tarda demasiado o falla, se anota en `slow` y se sigue con lo demás.
+ * Así una sola parte lenta no impide entrar a la app, y queda dicho cuál fue.
+ */
+function part<T>(slow: string[], name: string, p: Promise<T>, fallback: T, ms = 15_000): Promise<T> {
+  let done = false
+  return Promise.race([
+    p.then((v) => { done = true; return v }, (e) => { if (!done) { done = true; slow.push(`${name}: ${errMsg(e)}`.slice(0, 140)) } return fallback }),
+    new Promise<T>((ok) => setTimeout(() => { if (!done) { done = true; slow.push(`${name}: tardó más de ${ms / 1000} s`); ok(fallback) } }, ms)),
+  ])
+}
+
 /** Datos para trabajar sin conexión. `light`: solo lo esencial (para entrar rápido); el detalle de cada venta, producto y cotización llega en la siguiente sincronización. */
 export async function snapshot(ctx: Ctx, opts: { light?: boolean } = {}) {
   const b = ctx.business
   const md = modeDefaults(b)
-  const [cats, products, preorders, sales, quotes, t] = await Promise.all([
-    ctx.db((tx) => tx`select id, name from public.categories where business_id = ${b.id} order by position, name`),
-    ctx.db((tx) => tx`select public.product_json(p.id, false) as p from public.products p where p.business_id = ${b.id} and p.active and p.deleted_at is null order by p.position, p.name`),
-    ctx.db((tx) => tx`
+  const slow: string[] = []
+  const t0 = Date.now()
+  const [cats, products, preorders, sales, quotes, t] = await Promise.all<any>([
+    part(slow, 'categorías', ctx.db((tx) => tx`select id, name from public.categories where business_id = ${b.id} order by position, name`), [] as any[]),
+    part(slow, 'productos', ctx.db((tx) => tx`select public.product_json(p.id, false) as p from public.products p where p.business_id = ${b.id} and p.active and p.deleted_at is null order by p.position, p.name`), null as any),
+    part(slow, 'pedidos', ctx.db((tx) => tx`
       select s.id, s.folio, s.customer_name, s.customer_phone, s.order_type, s.delivery_at, s.delivered_at, s.status, s.total, s.paid_total, s.balance, s.notes, s.custom_fields,
         coalesce((select json_agg(json_build_object('title', i.title, 'qty', i.qty, 'sale_unit', i.sale_unit, 'notes', i.notes) order by i.created_at, i.id) from public.sale_items i where i.sale_id = s.id), '[]') as items,
         coalesce((select json_agg(json_build_object('id', p.id, 'amount', p.amount, 'method', p.method, 'note', p.note, 'date', p.created_at, 'initial', p.is_initial,
           'by', (select m.display_name from public.memberships m where m.business_id = s.business_id and m.user_id = p.received_by limit 1)) order by p.created_at) from public.payments p where p.sale_id = s.id), '[]') as payments
       from public.sales s
       where s.business_id = ${b.id} and s.source = 'encargo' and (s.delivered_at is null or s.balance > 0 or s.delivery_at > now() - interval '30 days')
-      order by s.delivery_at desc limit 300`),
-    ctx.role === 'cashier' ? Promise.resolve([]) : ctx.db((tx) => tx`
+      order by s.delivery_at desc limit 300`), [] as any[]),
+    ctx.role === 'cashier' ? Promise.resolve([]) : part(slow, 'ventas', ctx.db((tx) => tx`
       select s.id, s.folio, s.source, s.customer_name, s.customer_phone, s.notes, s.table_label,
         (select m.display_name from public.memberships m where m.business_id = s.business_id and m.user_id = s.created_by limit 1) as cashier_name, s.status, s.subtotal, s.tax, s.total, s.paid_total, s.balance, s.created_at, s.delivery_at, s.cash_received, s.change_given, s.returned_total, s.returns_count,
         coalesce((select json_agg(json_build_object('id', i.id, 'title', i.title, 'qty', i.qty, 'unit_price', i.unit_price, 'list_price', i.list_price, 'deal', i.deal_id is not null, 'line_total', i.line_total, 'sale_unit', i.sale_unit, 'tax_mode', i.tax_mode,
@@ -122,14 +136,16 @@ export async function snapshot(ctx: Ctx, opts: { light?: boolean } = {}) {
           'opts', coalesce((select json_agg(o->>'label') from jsonb_array_elements(i.options) o), '[]'), 'notes', i.notes) order by i.created_at, i.id) from public.sale_items i where i.sale_id = s.id), '[]') as items,
         coalesce((select json_agg(json_build_object('id', p.id, 'amount', p.amount, 'method', p.method, 'note', p.note, 'date', p.created_at, 'initial', p.is_initial) order by p.created_at) from public.payments p where p.sale_id = s.id), '[]') as payments
       from public.sales s where s.business_id = ${b.id} and s.created_at > now() - interval '60 days'
-      order by s.created_at desc limit 200`),
-    ctx.role === 'cashier' ? Promise.resolve([]) : ctx.db((tx) => tx`
+      order by s.created_at desc limit 200`), [] as any[]),
+    ctx.role === 'cashier' ? Promise.resolve([]) : part(slow, 'cotizaciones', ctx.db((tx) => tx`
       select q.id, q.folio, q.client_name, q.client_phone, q.status, q.subtotal, q.tax, q.total, q.valid_days, q.expires_at, q.created_at, q.notes,
         coalesce((select json_agg(json_build_object('title', i.title, 'description', i.description, 'qty', i.qty, 'unit_price', i.unit_price, 'line_total', i.line_total, 'sale_unit', i.sale_unit) order by i.position) from public.quote_items i where i.quote_id = q.id), '[]') as items
       from public.quotes q where q.business_id = ${b.id} and q.deleted_at is null and q.created_at > now() - interval '90 days'
-      order by q.created_at desc limit 100`),
-    ticketData(ctx),
+      order by q.created_at desc limit 100`), [] as any[]),
+    part(slow, 'ticket', ticketData(ctx), null as any),
   ])
+  // Sin productos o sin ticket no se puede vender: se avisa qué falló en lugar de dejar la app esperando
+  if (!products || !t) throw new MobileError(`El servidor no pudo leer los datos del negocio (${slow.join('; ')}). Inténtalo de nuevo.`, 503)
   const num = (v: unknown) => (v == null ? null : String(v))
   return {
     at: new Date().toISOString(),
@@ -137,33 +153,35 @@ export async function snapshot(ctx: Ctx, opts: { light?: boolean } = {}) {
     device: ctx.session.deviceLabel || 'App Android',
     business: { id: b.id, name: b.name, slug: b.slug, mode: b.mode, accent: b.accent_color, logo: b.logo_path, catalogWord: ctx.terms.catalog, itemWord: ctx.terms.item,
       planName: b.is_master ? 'Maestro' : ((await sql`select name from public.plans where code = ${b.plan}`)[0]?.name ?? b.plan), domain: process.env.NEXT_PUBLIC_APP_DOMAIN ?? 'tuapp.com' },
-    unread: (await ctx.db((tx) => tx`select public.unread_notifications(${b.id}) as n`))[0].n as number,
+    unread: (await part(slow, 'avisos', ctx.db((tx) => tx`select public.unread_notifications(${b.id}) as n`), [{ n: 0 }] as any[]))[0].n as number,
     // Último folio usado: el teléfono numera las ventas y cotizaciones que aún no se suben (folio provisional)
     counters: (await ctx.db((tx) => tx`select (select coalesce(max(folio), 0) from public.sales where business_id = ${b.id}) as sale,
       (select coalesce(max(folio), 0) from public.quotes where business_id = ${b.id}) as quote`))[0] as { sale: number; quote: number },
     pos: {
-      products: products.map((r) => r.p), cats: cats.map((c) => ({ id: c.id, name: c.name })), rate: Number(b.tax_rate), orderTypes: md.orderTypes, mode: b.mode,
+      products: products.map((r: any) => r.p), cats: cats.map((c: any) => ({ id: c.id, name: c.name })), rate: Number(b.tax_rate), orderTypes: md.orderTypes, mode: b.mode,
       globalMode: b.tax_mode_global, fieldSuggestions: b.features?.custom_field_labels ?? md.customFields, searchPh: `Buscar ${ctx.terms.item}...`,
-      deals: (await ctx.db((tx) => tx`select public.deals_json(${b.id}) as d`))[0].d,
+      deals: (await part(slow, 'promociones', ctx.db((tx) => tx`select public.deals_json(${b.id}) as d`), [{ d: [] }] as any[]))[0].d,
     },
     ticket: { ...t, business: { name: b.name, logo: b.logo_path ? `/storage/${b.logo_path}` : null } },
-    pages: await buildPages(ctx, !!opts.light),
+    pages: await buildPages(ctx, !!opts.light, slow),
     light: !!opts.light,
-    staffPins: await staffPins(ctx),
+    // Partes que no se pudieron descargar esta vez (se reintentan en la siguiente sincronización)
+    slow, ms: Date.now() - t0,
+    staffPins: await part(slow, 'empleados con PIN', staffPins(ctx), []),
     booking: !!ctx.features.booking,
     canQuote: ctx.role !== 'cashier',
-    preorders: preorders.map((r) => ({
+    preorders: preorders.map((r: any) => ({
       id: r.id, folio: r.folio, customer: r.customer_name ?? 'Cliente', phone: r.customer_phone, orderType: r.order_type, deliveryAt: r.delivery_at.toISOString(),
       deliveredAt: r.delivered_at ? r.delivered_at.toISOString() : null, status: r.status, total: num(r.total), paid: num(r.paid_total), balance: num(r.balance), notes: r.notes,
       fields: r.custom_fields ?? [], items: r.items, payments: r.payments.map((p: any) => ({ ...p, amount: String(p.amount), by: p.by ?? undefined })),
     })),
-    sales: sales.map((s) => ({
+    sales: sales.map((s: any) => ({
       id: s.id, folio: s.folio, source: s.source, customer: s.customer_name, phone: s.customer_phone ?? null, notes: s.notes ?? null, table: s.table_label ?? null, cashier: s.cashier_name ?? null, status: s.status, subtotal: num(s.subtotal), tax: num(s.tax), total: num(s.total), paid: num(s.paid_total),
       balance: num(s.balance), returned: num(s.returned_total), returns: s.returns_count as number, date: s.created_at.toISOString(), deliveryAt: s.delivery_at ? s.delivery_at.toISOString() : null, cashReceived: num(s.cash_received), change: num(s.change_given),
       items: s.items.map((i: any) => ({ ...i, qty: String(i.qty), unit_price: String(i.unit_price), list_price: i.list_price == null ? null : String(i.list_price), line_total: String(i.line_total) })),
       payments: s.payments.map((p: any) => ({ ...p, amount: String(p.amount) })),
     })),
-    quotes: quotes.map((q) => ({
+    quotes: quotes.map((q: any) => ({
       id: q.id, folio: q.folio, client: q.client_name, phone: q.client_phone, status: q.status, subtotal: num(q.subtotal), tax: num(q.tax), total: num(q.total),
       validDays: q.valid_days, expires: q.expires_at ? new Date(q.expires_at).toISOString().slice(0, 10) : null, date: q.created_at.toISOString(), notes: q.notes,
       items: q.items.map((i: any) => ({ ...i, qty: String(i.qty), unit_price: String(i.unit_price), line_total: String(i.line_total) })),
@@ -180,46 +198,48 @@ async function staffPins(ctx: Ctx) {
 }
 
 /* ---------- Todas las secciones del panel, para verlas y editarlas sin conexión ---------- */
-async function all<T>(keys: string[], fn: (k: string) => Promise<T>): Promise<Record<string, T>> {
+const part_ = <T,>(slow: string[], k: string, p: Promise<T>) => part(slow, k.split(':')[0], p, null as T)
+async function all<T>(keys: string[], fn: (k: string) => Promise<T>, slow: string[] = []): Promise<Record<string, T>> {
   const out: Record<string, T> = {}
   for (let i = 0; i < keys.length; i += 10) {
     const part = keys.slice(i, i + 10)
-    const vals = await Promise.all(part.map((k) => fn(k).catch(() => null as T)))
+    const vals = await Promise.all(part.map((k) => part_(slow, k, fn(k))))
     part.forEach((k, j) => { if (vals[j] != null) out[k] = vals[j] })
   }
   return out
 }
 
-export async function buildPages(ctx: Ctx, light = false): Promise<Record<string, unknown>> {
+export async function buildPages(ctx: Ctx, light = false, slow: string[] = []): Promise<Record<string, unknown>> {
   const b = ctx.business
   const manager = ctx.role !== 'cashier'
   const pages: Record<string, unknown> = {}
   const set = (k: string, v: unknown) => { if (v != null) pages[k] = v }
-  set('notificaciones', await sec.loadNotifications(ctx))
-  set('cuenta', await sec.loadAccount(ctx))
-  Object.assign(pages, await all((light ? sec.ORDER_FILTERS.slice(0, 1) : sec.ORDER_FILTERS).map((f) => `pedidos-web:${f}`), (k) => sec.loadWebOrders(ctx, k.split(':')[1])))
+  const one = <T,>(name: string, p: Promise<T>) => part(slow, name, p, null as T)
+  set('notificaciones', await one('notificaciones', sec.loadNotifications(ctx)))
+  set('cuenta', await one('cuenta', sec.loadAccount(ctx)))
+  Object.assign(pages, await all((light ? sec.ORDER_FILTERS.slice(0, 1) : sec.ORDER_FILTERS).map((f) => `pedidos-web:${f}`), (k) => sec.loadWebOrders(ctx, k.split(':')[1]), slow))
   if (ctx.features.booking) {
-    const ap = await sec.loadAppointments(ctx, undefined, undefined)
-    Object.assign(pages, await all((light ? ap.days.slice(0, 2) : ap.days).map((d) => `citas:${d.d}`), (k) => sec.loadAppointments(ctx, k.split(':')[1], undefined)))
+    const ap = (await one('citas', sec.loadAppointments(ctx, undefined, undefined))) ?? ({ days: [] } as any)
+    Object.assign(pages, await all((light ? ap.days.slice(0, 2) : ap.days).map((d) => `citas:${d.d}`), (k) => sec.loadAppointments(ctx, k.split(':')[1], undefined), slow))
     const ids = new Set<string>()
     for (const k of Object.keys(pages)) if (k.startsWith('citas:')) for (const a of [...(pages[k] as any).pending, ...(pages[k] as any).agenda]) ids.add(a.id)
-    if (!light) Object.assign(pages, await all([...ids].map((id) => `cita:${id}`), (k) => sec.loadAppointment(ctx, k.split(':')[1])))
-    if (manager) { set('cita-nueva', await sec.loadNewAppointment(ctx)); set('citas-ajustes', await sec.loadBookingSettings(ctx)) }
+    if (!light) Object.assign(pages, await all([...ids].map((id) => `cita:${id}`), (k) => sec.loadAppointment(ctx, k.split(':')[1]), slow))
+    if (manager) { set('cita-nueva', await one('cita-nueva', sec.loadNewAppointment(ctx))); set('citas-ajustes', await one('citas-ajustes', sec.loadBookingSettings(ctx))) }
   }
   if (!manager) return pages
   const [home, corte, catalogo, categorias, promociones, personalizar, qr, ticket, empleados, ajustes, qp] = await Promise.all([
-    sec.loadHome(ctx), sec.loadCashCut(ctx), sec.loadCatalog(ctx), sec.loadCategories(ctx), sec.loadPromotions(ctx), sec.loadCustomize(ctx),
-    sec.loadQr(ctx), sec.loadTicket(ctx), sec.loadStaff(ctx), sec.loadSettings(ctx), sec.loadQuoteProducts(ctx),
+    one('inicio', sec.loadHome(ctx)), one('caja', sec.loadCashCut(ctx)), one('catálogo', sec.loadCatalog(ctx)), one('categorías', sec.loadCategories(ctx)), one('promociones', sec.loadPromotions(ctx)), one('personalizar', sec.loadCustomize(ctx)),
+    one('QR', sec.loadQr(ctx)), one('diseño del ticket', sec.loadTicket(ctx)), one('empleados', sec.loadStaff(ctx)), one('ajustes', sec.loadSettings(ctx)), one('productos para cotizar', sec.loadQuoteProducts(ctx)),
   ])
-  Object.assign(pages, { home, corte, catalogo, categorias, promociones, personalizar, qr, ticket, empleados, ajustes, 'cotizacion-productos': qp })
-  Object.assign(pages, await all((light ? sec.QUOTE_FILTERS.filter(([f]) => f === 'todas') : sec.QUOTE_FILTERS).map(([f]) => `cotizaciones:${f}`), (k) => sec.loadQuotes(ctx, k.split(':')[1])))
-  if (light) { Object.assign(pages, await all(['producto:nuevo'], (k) => sec.loadProduct(ctx, k.split(':')[1]))); return pages }
+  for (const [k, v] of Object.entries({ home, corte, catalogo, categorias, promociones, personalizar, qr, ticket, empleados, ajustes, 'cotizacion-productos': qp })) set(k, v)
+  Object.assign(pages, await all((light ? sec.QUOTE_FILTERS.filter(([f]) => f === 'todas') : sec.QUOTE_FILTERS).map(([f]) => `cotizaciones:${f}`), (k) => sec.loadQuotes(ctx, k.split(':')[1]), slow))
+  if (light) { Object.assign(pages, await all(['producto:nuevo'], (k) => sec.loadProduct(ctx, k.split(':')[1]), slow)); return pages }
   const quoteIds = (pages['cotizaciones:todas'] as any)?.rows.slice(0, 60).map((q: any) => q.id) ?? []
-  Object.assign(pages, await all(quoteIds.map((id: string) => `cotizacion:${id}`), (k) => sec.loadQuote(ctx, k.split(':')[1])))
-  Object.assign(pages, await all(['nuevo', ...catalogo.products.map((p) => p.id)].map((id) => `producto:${id}`), (k) => sec.loadProduct(ctx, k.split(':')[1])))
+  Object.assign(pages, await all(quoteIds.map((id: string) => `cotizacion:${id}`), (k) => sec.loadQuote(ctx, k.split(':')[1]), slow))
+  Object.assign(pages, await all(['nuevo', ...(catalogo?.products ?? []).map((p) => p.id)].map((id) => `producto:${id}`), (k) => sec.loadProduct(ctx, k.split(':')[1]), slow))
   const saleIds = await ctx.db((tx) => tx`(select id from public.sales where business_id = ${b.id} order by created_at desc limit 40)
     union (select id from public.sales where business_id = ${b.id} and balance > 0 and status <> 'cancelled' order by created_at desc limit 30)`)
-  Object.assign(pages, await all(saleIds.map((r) => `venta:${r.id}`), (k) => sec.loadSale(ctx, k.split(':')[1])))
+  Object.assign(pages, await all(saleIds.map((r) => `venta:${r.id}`), (k) => sec.loadSale(ctx, k.split(':')[1]), slow))
   return pages
 }
 

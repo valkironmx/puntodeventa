@@ -263,6 +263,8 @@ async function doLogin(server: string, email: string, password: string, opts: { 
       // Un segundo intento si la primera descarga se corta
       d.snapshot = await get().catch((e) => { if ((e as any)?.status) throw e; return get() })
     }
+    // Si el servidor no pudo mandar alguna parte, se avisa cuál (la app entra igual y lo reintenta después)
+    if (d.snapshot.slow?.length) setTimeout(() => alert(`Entraste, pero el servidor no pudo mandar todo:\n\n• ${d.snapshot.slow.join('\n• ')}\n\nEsas partes se intentarán de nuevo en unos segundos.`), 800)
     stage = 'guardar'
     set({ loginStep: 'Guardando en el teléfono…' })
     // Si había una sesión de otro negocio, se descarta lo que no se subió de esa sesión
