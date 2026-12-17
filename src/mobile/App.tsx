@@ -20,7 +20,7 @@ import * as V from '@/sections/views'
 import { money } from '@/lib/money'
 import { convertQuoteAction } from './actions-sales'
 import { getRoute, getRouteKey, go, subscribeRoute } from './router'
-import { discard, getState, lastResults, login, logout, pinLogin, subscribe, sync } from './store'
+import { discard, getState, lastResults, login, logout, PENDING_OTHER, pinLogin, subscribe, sync } from './store'
 
 // Las páginas traen fotos como "/storage/…": aquí se cambian por la copia guardada en el teléfono (o la del servidor)
 function withPhotos<T>(v: T): T {
@@ -75,7 +75,13 @@ function Login() {
     const error = await pinLogin(who.id, next)
     if (error) { setPinErr(error); setPin('') } else go('/app/pos')
   }
-  const submit = async () => { setBusy(true); setErr(await login(s.server, email, pass)); setBusy(false) }
+  const [pendingOther, setPendingOther] = useState(0)
+  const submit = async (discard = false) => {
+    setBusy(true); setErr(null)
+    const r = await login(s.server, email, pass, { discard })
+    if (r?.startsWith(PENDING_OTHER)) { setPendingOther(Number(r.slice(PENDING_OTHER.length)) || 1); setErr(null) } else { setPendingOther(0); setErr(r) }
+    setBusy(false)
+  }
   return (
     <div className="m-login">
       <div className="m-login-card">
@@ -88,7 +94,7 @@ function Login() {
           </div>
         ) : null}
         {s.authError && !err ? <div className="err">{(s.authMsg ?? 'Tu sesión terminó').replace(/\.?$/, '.')} Entra con una cuenta activa; lo pendiente no se pierde.</div> : null}
-        <form onSubmit={(e) => { e.preventDefault(); void submit() }}>
+        <form onSubmit={(e) => { e.preventDefault(); void submit(false) }}>
           <Field label="Correo"><input className="inp" type="email" autoComplete="username" inputMode="email" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
           <Field label="Contraseña">
             <div className="m-pass">
@@ -97,7 +103,14 @@ function Login() {
             </div>
           </Field>
           {err ? <div className="err">{err}</div> : null}
-          <button className="btn" disabled={busy || !email || !pass}>{busy ? 'Entrando…' : 'Entrar'}</button>
+          {pendingOther ? (
+            <div className="err">
+              En este teléfono hay {pendingOther} movimiento{pendingOther === 1 ? '' : 's'} de otra cuenta que no se {pendingOther === 1 ? 'ha' : 'han'} podido subir. Puedes entrar con esa cuenta para subirlos, o entrar con esta y descartarlos.
+              <button type="button" className="btn ghost sm" style={{ marginTop: 8, width: '100%' }} disabled={busy}
+                onClick={() => { if (confirm(`Se descartarán ${pendingOther} movimiento(s) de la otra cuenta que no se subieron. ¿Entrar de todos modos?`)) void submit(true) }}>Entrar y descartar lo pendiente</button>
+            </div>
+          ) : null}
+          <button className="btn" disabled={busy || !email || !pass}>{busy ? (s.loginStep ?? 'Entrando…') : 'Entrar'}</button>
         </form>
         {s.locked ? null : (
           <>

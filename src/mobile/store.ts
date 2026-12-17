@@ -21,6 +21,8 @@ interface State {
   lastSync: string | null; syncing: boolean; online: boolean; authError: boolean
   imgs: Record<string, string>
   locked: boolean; actor: Actor | null; authMsg: string | null
+  /** Paso en que va el inicio de sesión (se muestra en el botón) */
+  loginStep?: string | null
 }
 
 /* ---------- IndexedDB mínimo ---------- */
@@ -113,10 +115,10 @@ async function flushUploads() {
     const temp = key.slice(7)
     const u = await get<{ dataUrl: string; type: string; kind: string; business_id: string }>(key)
     if (!u) continue
-    const blob = await (await nativeFetch(u.dataUrl)).blob()
+    const blob = await (await nativeFetch(u.dataUrl, { signal: AbortSignal.timeout(20_000) })).blob()
     const fd = new FormData()
     fd.set('file', new File([blob], 'img', { type: u.type })); fd.set('kind', u.kind); fd.set('business_id', u.business_id)
-    const r = await nativeFetch(`${state.server}/api/upload`, { method: 'POST', body: fd, headers: { authorization: `Bearer ${state.token}` } })
+    const r = await nativeFetch(`${state.server}/api/upload`, { method: 'POST', body: fd, headers: { authorization: `Bearer ${state.token}` }, signal: AbortSignal.timeout(60_000) })
     const j = await r.json().catch(() => ({}))
     if (!r.ok) {
       const e = new Error(j.error ?? 'No se pudo subir una foto'); (e as any).status = r.status
@@ -217,7 +219,18 @@ async function api(path: string, init: RequestInit = {}, timeout = 25_000) {
 }
 const isNetErr = (e: unknown) => !(e as any)?.status
 
-export async function login(server: string, email: string, password: string): Promise<string | null> {
+/** Aviso especial: hay movimientos de otra cuenta sin subir; la pantalla ofrece entrar de todos modos. */
+export const PENDING_OTHER = 'PENDIENTES:'
+const within = <T,>(p: Promise<T>, ms: number): Promise<T | 'timeout'> => Promise.race([p, new Promise<'timeout'>((ok) => setTimeout(() => ok('timeout'), ms))])
+
+/** Inicia sesión. Nunca se queda esperando sin límite: cada paso tiene tiempo máximo y el botón dice en qué paso va. */
+export async function login(server: string, email: string, password: string, opts: { discard?: boolean } = {}): Promise<string | null> {
+  try {
+    const r = await within(doLogin(server, email, password, opts), 200_000)
+    return r === 'timeout' ? 'Esto tardó demasiado. Cierra la app, ábrela de nuevo e inténtalo otra vez.' : r
+  } finally { set({ loginStep: null }) }
+}
+async function doLogin(server: string, email: string, password: string, opts: { discard?: boolean }): Promise<string | null> {
   const s = server.trim().replace(/\/$/, '')
   // Teléfono bloqueado: la misma cuenta entra al momento, con o sin internet
   if (state.token && state.snap && !state.authError && verifier && await checkPassword(verifier, email, password)) {
@@ -227,11 +240,12 @@ export async function login(server: string, email: string, password: string): Pr
   if (!/^https?:\/\/\S+$/.test(s)) return 'No se pudo conectar. Revisa tu internet.'
   const other = !!verifier && verifier.email !== email.trim().toLowerCase()
   // Cambiar de cuenta no puede tirar lo que falta por subir
-  if (other && state.outbox.length && !state.authError) {
-    await sync()
-    if (state.outbox.length) return `Hay ${state.outbox.length} movimiento(s) sin subir de la otra cuenta. Entra con ella y sincroniza primero.`
+  if (other && state.outbox.length && !opts.discard) {
+    // Se intenta subirlos, pero sin dejar la entrada esperando: si no se puede pronto, la persona decide
+    if (!state.authError) { set({ loginStep: 'Subiendo lo pendiente…' }); await within(sync(), 25_000) }
+    if (state.outbox.length) return `${PENDING_OTHER}${state.outbox.length}`
   }
-  set({ server: s })
+  set({ server: s, loginStep: 'Iniciando sesión…' })
   let stage: 'sesion' | 'datos' | 'guardar' = 'sesion'
   try {
     // 1) La sesión (rápido, como en la página web)  2) los datos esenciales del negocio
@@ -245,12 +259,15 @@ export async function login(server: string, email: string, password: string): Pr
       const get = () => warm(s).then(() => nativeFetch(`${s}/api/mobile/snapshot?light=1`, { headers: { authorization: `Bearer ${d.token}` }, signal: AbortSignal.timeout(90_000) }))
         .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error ?? 'No se pudieron descargar los datos'); (e as any).status = r.status; throw e } return j })
       stage = 'datos'
+      set({ loginStep: 'Descargando tu negocio…' })
       // Un segundo intento si la primera descarga se corta
       d.snapshot = await get().catch((e) => { if ((e as any)?.status) throw e; return get() })
     }
     stage = 'guardar'
+    set({ loginStep: 'Guardando en el teléfono…' })
     // Si había una sesión de otro negocio, se descarta lo que no se subió de esa sesión
-    const same = state.snap?.business?.id === d.snapshot.business.id
+    const same = !opts.discard && state.snap?.business?.id === d.snapshot.business.id
+    epoch++; syncP = null // una sincronización vieja que siga en curso ya no puede pisar los datos de esta cuenta
     base = d.snapshot
     verifier = await makeVerifier(email, password)
     set({ token: d.token, snap: d.snapshot, lastSync: new Date().toISOString(), online: true, authError: false, authMsg: null, locked: false, actor: null, outbox: same ? state.outbox : [], failed: same ? state.failed : {} })
@@ -345,14 +362,17 @@ async function sendOps(sending: unknown[]): Promise<{ results: { id: string; ok:
 }
 
 let syncP: Promise<void> | null = null
+let epoch = 0
 export function sync(): Promise<void> {
   if (!state.token) return Promise.resolve()
   return (syncP ??= (async () => {
     set({ syncing: true })
+    const mine = epoch
     try {
       await flushUploads()
       const sending = state.outbox.map(({ id, kind, payload, at, as }) => ({ id, kind, payload, at, as }))
       const d = sending.length ? await sendOps(sending) : { results: [], snapshot: await api('/api/mobile/snapshot', {}, 120_000) }
+      if (mine !== epoch) return // cambió la sesión mientras tanto
       const okIds = new Set<string>(d.results.filter((r: any) => r.ok).map((r: any) => r.id))
       for (const r of d.results) if (r.ok) lastResults[r.id] = r.data
       const failed: Record<string, string> = {}
@@ -367,10 +387,11 @@ export function sync(): Promise<void> {
       void cacheImages()
     } catch (e) {
       // 401: sesión cerrada desde el servidor · 403: le quitaron el acceso al negocio (empleado dado de baja o negocio suspendido)
+      if (mine !== epoch) return
       const st = (e as any)?.status
       if (st === 401 || st === 403) { set({ authError: true, authMsg: (e as Error).message, actor: null }); await saveCfg() }
       else if (isNetErr(e)) set({ online: false })
-    } finally { set({ syncing: false }); syncP = null }
+    } finally { if (mine === epoch) { set({ syncing: false }); syncP = null } }
   })())
 }
 let debounce: ReturnType<typeof setTimeout> | null = null
