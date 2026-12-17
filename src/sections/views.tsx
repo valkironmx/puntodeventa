@@ -155,14 +155,17 @@ export function CashCutView(p: P<typeof S.loadCashCut>) {
 }
 
 export function CatalogView(p: P<typeof S.loadCatalog>) {
+  const vis = p.products.filter((x) => x.pub && x.active).length
   return (
     <>
-      <AppBar back="/app" title={p.terms.editCatalog} sub={`${p.products.length} ${p.terms.items}`}
-        right={<Link href="/app/categorias" className="ibtn" aria-label="Categorías"><Icon name="list" /></Link>} />
+      <AppBar back="/app" title={p.terms.editCatalog} sub={`${p.products.length} ${p.terms.items} · ${vis} ${vis === 1 ? 'visible' : 'visibles'}`}
+        right={<>
+          <Link href="/app/categorias" className="ibtn" aria-label="Categorías"><Icon name="list" /></Link>
+          <Link href="/app/catalogo/nuevo" className="ibtn acc" aria-label={p.terms.newItem}><Icon name="plus" /></Link>
+        </>} />
       <div className="scroll pad">
         <CatalogList cats={p.cats} terms={p.terms} products={p.products} />
       </div>
-      <Link href="/app/catalogo/nuevo" className="fab" aria-label={p.terms.newItem}><Icon name="plus" size={26} /></Link>
     </>
   )
 }
