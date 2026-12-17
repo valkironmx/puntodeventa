@@ -1,6 +1,7 @@
 import { applyOps, bearer, cors, ctxFromToken, handle, opsSchema, snapshot } from '@/lib/mobile'
 
 export const dynamic = 'force-dynamic'
+export const maxDuration = 120
 export const OPTIONS = (req: Request) => new Response(null, { status: 204, headers: cors(req) })
 
 // Recibe lo que se hizo sin conexión (en orden) y regresa el resultado de cada operación y los datos al día

@@ -215,7 +215,7 @@ export async function login(server: string, email: string, password: string): Pr
   }
   set({ server: s })
   try {
-    const send = (pw: string) => api('/api/mobile/login', { method: 'POST', body: JSON.stringify({ email: email.trim().toLowerCase(), password: pw }) }, 40_000)
+    const send = (pw: string) => api('/api/mobile/login', { method: 'POST', body: JSON.stringify({ email: email.trim().toLowerCase(), password: pw }) }, 90_000)
     let d: any
     try { d = await send(password) } catch (e) {
       // El teclado a veces agrega un espacio al final de la contraseña: se intenta sin él
@@ -229,7 +229,8 @@ export async function login(server: string, email: string, password: string): Pr
     reapply()
     await Promise.all([saveCfg(), saveData(), put('verifier', verifier)])
     void cacheImages()
-    if (state.outbox.length) void sync()
+    // Al entrar llega solo lo esencial: el resto (detalle de ventas, productos, cotizaciones) se descarga enseguida
+    void sync()
     return null
   } catch (e) {
     if (!isNetErr(e)) return (e as Error).message
@@ -296,7 +297,7 @@ export async function wipe() {
  * lo que sí se puede se guarda y lo rechazado queda marcado con su motivo, en lugar de detener todo para siempre.
  */
 async function sendOps(sending: unknown[]): Promise<{ results: { id: string; ok: boolean; data?: unknown; error?: string }[]; snapshot: any }> {
-  const post = (ops: unknown[]) => api('/api/mobile/sync', { method: 'POST', body: JSON.stringify({ ops }) }, 60_000)
+  const post = (ops: unknown[]) => api('/api/mobile/sync', { method: 'POST', body: JSON.stringify({ ops }) }, 120_000)
   const fatal = (e: unknown) => isNetErr(e) || (e as any)?.status === 401 || (e as any)?.status === 403
   try { return await post(sending) } catch (e) {
     if (fatal(e)) throw e
@@ -320,7 +321,7 @@ export function sync(): Promise<void> {
     try {
       await flushUploads()
       const sending = state.outbox.map(({ id, kind, payload, at, as }) => ({ id, kind, payload, at, as }))
-      const d = sending.length ? await sendOps(sending) : { results: [], snapshot: await api('/api/mobile/snapshot') }
+      const d = sending.length ? await sendOps(sending) : { results: [], snapshot: await api('/api/mobile/snapshot', {}, 120_000) }
       const okIds = new Set<string>(d.results.filter((r: any) => r.ok).map((r: any) => r.id))
       for (const r of d.results) if (r.ok) lastResults[r.id] = r.data
       const failed: Record<string, string> = {}

@@ -99,7 +99,8 @@ export async function ctxFromToken(token: string): Promise<Ctx> {
 }
 
 /* ---------- Paquete de datos para trabajar sin conexión ---------- */
-export async function snapshot(ctx: Ctx) {
+/** Datos para trabajar sin conexión. `light`: solo lo esencial (para entrar rápido); el detalle de cada venta, producto y cotización llega en la siguiente sincronización. */
+export async function snapshot(ctx: Ctx, opts: { light?: boolean } = {}) {
   const b = ctx.business
   const md = modeDefaults(b)
   const [cats, products, preorders, sales, quotes, t] = await Promise.all([
@@ -146,7 +147,8 @@ export async function snapshot(ctx: Ctx) {
       deals: (await ctx.db((tx) => tx`select public.deals_json(${b.id}) as d`))[0].d,
     },
     ticket: { ...t, business: { name: b.name, logo: b.logo_path ? `/storage/${b.logo_path}` : null } },
-    pages: await buildPages(ctx),
+    pages: await buildPages(ctx, !!opts.light),
+    light: !!opts.light,
     staffPins: await staffPins(ctx),
     booking: !!ctx.features.booking,
     canQuote: ctx.role !== 'cashier',
@@ -180,28 +182,28 @@ async function staffPins(ctx: Ctx) {
 /* ---------- Todas las secciones del panel, para verlas y editarlas sin conexión ---------- */
 async function all<T>(keys: string[], fn: (k: string) => Promise<T>): Promise<Record<string, T>> {
   const out: Record<string, T> = {}
-  for (let i = 0; i < keys.length; i += 6) {
-    const part = keys.slice(i, i + 6)
+  for (let i = 0; i < keys.length; i += 10) {
+    const part = keys.slice(i, i + 10)
     const vals = await Promise.all(part.map((k) => fn(k).catch(() => null as T)))
     part.forEach((k, j) => { if (vals[j] != null) out[k] = vals[j] })
   }
   return out
 }
 
-export async function buildPages(ctx: Ctx): Promise<Record<string, unknown>> {
+export async function buildPages(ctx: Ctx, light = false): Promise<Record<string, unknown>> {
   const b = ctx.business
   const manager = ctx.role !== 'cashier'
   const pages: Record<string, unknown> = {}
   const set = (k: string, v: unknown) => { if (v != null) pages[k] = v }
   set('notificaciones', await sec.loadNotifications(ctx))
   set('cuenta', await sec.loadAccount(ctx))
-  Object.assign(pages, await all(sec.ORDER_FILTERS.map((f) => `pedidos-web:${f}`), (k) => sec.loadWebOrders(ctx, k.split(':')[1])))
+  Object.assign(pages, await all((light ? sec.ORDER_FILTERS.slice(0, 1) : sec.ORDER_FILTERS).map((f) => `pedidos-web:${f}`), (k) => sec.loadWebOrders(ctx, k.split(':')[1])))
   if (ctx.features.booking) {
     const ap = await sec.loadAppointments(ctx, undefined, undefined)
-    Object.assign(pages, await all(ap.days.map((d) => `citas:${d.d}`), (k) => sec.loadAppointments(ctx, k.split(':')[1], undefined)))
+    Object.assign(pages, await all((light ? ap.days.slice(0, 2) : ap.days).map((d) => `citas:${d.d}`), (k) => sec.loadAppointments(ctx, k.split(':')[1], undefined)))
     const ids = new Set<string>()
     for (const k of Object.keys(pages)) if (k.startsWith('citas:')) for (const a of [...(pages[k] as any).pending, ...(pages[k] as any).agenda]) ids.add(a.id)
-    Object.assign(pages, await all([...ids].map((id) => `cita:${id}`), (k) => sec.loadAppointment(ctx, k.split(':')[1])))
+    if (!light) Object.assign(pages, await all([...ids].map((id) => `cita:${id}`), (k) => sec.loadAppointment(ctx, k.split(':')[1])))
     if (manager) { set('cita-nueva', await sec.loadNewAppointment(ctx)); set('citas-ajustes', await sec.loadBookingSettings(ctx)) }
   }
   if (!manager) return pages
@@ -210,7 +212,8 @@ export async function buildPages(ctx: Ctx): Promise<Record<string, unknown>> {
     sec.loadQr(ctx), sec.loadTicket(ctx), sec.loadStaff(ctx), sec.loadSettings(ctx), sec.loadQuoteProducts(ctx),
   ])
   Object.assign(pages, { home, corte, catalogo, categorias, promociones, personalizar, qr, ticket, empleados, ajustes, 'cotizacion-productos': qp })
-  Object.assign(pages, await all(sec.QUOTE_FILTERS.map(([f]) => `cotizaciones:${f}`), (k) => sec.loadQuotes(ctx, k.split(':')[1])))
+  Object.assign(pages, await all((light ? sec.QUOTE_FILTERS.filter(([f]) => f === 'todas') : sec.QUOTE_FILTERS).map(([f]) => `cotizaciones:${f}`), (k) => sec.loadQuotes(ctx, k.split(':')[1])))
+  if (light) { Object.assign(pages, await all(['producto:nuevo'], (k) => sec.loadProduct(ctx, k.split(':')[1]))); return pages }
   const quoteIds = (pages['cotizaciones:todas'] as any)?.rows.slice(0, 60).map((q: any) => q.id) ?? []
   Object.assign(pages, await all(quoteIds.map((id: string) => `cotizacion:${id}`), (k) => sec.loadQuote(ctx, k.split(':')[1])))
   Object.assign(pages, await all(['nuevo', ...catalogo.products.map((p) => p.id)].map((id) => `producto:${id}`), (k) => sec.loadProduct(ctx, k.split(':')[1])))

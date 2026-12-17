@@ -6,7 +6,8 @@ const url = process.env.DATABASE_URL!
 const local = /@(127\.0\.0\.1|localhost)[:/]/.test(url)
 // Supabase: conexión cifrada; con el pooler en modo transacción (puerto 6543) no se usan sentencias preparadas
 export const sql = g.__sql ?? (g.__sql = postgres(url, {
-  max: process.env.VERCEL ? 3 : 10,
+  // En Vercel: varias consultas a la vez (el pooler de Supabase las reparte); con muy pocas, armar los datos de la app tarda demasiado
+  max: process.env.VERCEL ? 8 : 10,
   onnotice: () => {},
   ssl: local ? false : 'require',
   prepare: !/:6543\//.test(url),
