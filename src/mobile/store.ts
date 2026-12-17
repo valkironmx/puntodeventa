@@ -115,6 +115,8 @@ async function flushUploads() {
     const temp = key.slice(7)
     const u = await get<{ dataUrl: string; type: string; kind: string; business_id: string }>(key)
     if (!u) continue
+    // Foto de otro negocio (quedó de una cuenta anterior): aquí no se puede subir, se descarta
+    if (state.snap?.business?.id && u.business_id !== state.snap.business.id) { await del(key); continue }
     const blob = await (await nativeFetch(u.dataUrl, { signal: AbortSignal.timeout(20_000) })).blob()
     const fd = new FormData()
     fd.set('file', new File([blob], 'img', { type: u.type })); fd.set('kind', u.kind); fd.set('business_id', u.business_id)
@@ -122,7 +124,8 @@ async function flushUploads() {
     const j = await r.json().catch(() => ({}))
     if (!r.ok) {
       const e = new Error(j.error ?? 'No se pudo subir una foto'); (e as any).status = r.status
-      if (r.status === 401 || r.status === 403) throw e
+      // Solo la sesión vencida detiene todo. «Sin permiso» para una foto no saca a la persona de su cuenta
+      if (r.status === 401) throw e
       // Una foto que el servidor no acepta no detiene lo demás: se descarta y se sigue
       await del(key); continue
     }

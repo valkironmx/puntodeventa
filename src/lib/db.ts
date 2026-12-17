@@ -13,6 +13,9 @@ export const sql = g.__sql ?? (g.__sql = postgres(url, {
   idle_timeout: 20, max_lifetime: 60 * 10, connect_timeout: 15,
   ssl: local ? false : 'require',
   prepare: !/:6543\//.test(url),
+  // Una consulta a la vez por conexión. Sin esto, dos consultas sueltas simultáneas viajan encimadas por la misma conexión
+  // y el pooler de Supabase (modo transacción) las deja esperando: así se atoraban «caja» y «empleados» al entrar a la app.
+  max_pipeline: 1,
 }))
 
 export type Tx = postgres.TransactionSql
