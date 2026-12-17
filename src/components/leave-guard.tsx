@@ -17,6 +17,8 @@ let openAsk: ((resolve: (ok: boolean) => void) => void) | null = null
 const sheetsOpen = () => Array.from(document.querySelectorAll<HTMLElement>('.sheet'))
 
 /** Limpia la marca después de guardar: la ventana abierta si hay una; si no, la página. */
+// Mientras se repite el toque en el enlace tras confirmar, no se vuelve a preguntar
+let passLink = false
 export function markSaved() {
   if (typeof document === 'undefined') return
   const s = sheetsOpen()
@@ -96,11 +98,11 @@ export function LeaveGuardHost() {
     }
     // Enlaces (menú, regresar, accesos): pregunta si la página tiene cambios
     const onLink = (e: MouseEvent) => {
-      if (!pageDirty || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+      if (!pageDirty || passLink || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
       const a = (e.target as Element | null)?.closest('a[href]') as HTMLAnchorElement | null
       if (!a || a.target === '_blank' || a.closest('.sheet, .cdlg-back')) return
       e.preventDefault(); e.stopPropagation()
-      void confirmLeave().then((ok) => { if (ok) { markAllClean(); a.click() } })
+      void confirmLeave().then((ok) => { if (ok) { markAllClean(); passLink = true; try { a.click() } finally { passLink = false } } })
     }
     const onSubmit = () => markSaved()
     const onUnload = (e: BeforeUnloadEvent) => { if (pageDirty && inPanel(pathRef.current)) e.preventDefault() }

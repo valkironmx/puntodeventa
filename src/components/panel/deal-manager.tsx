@@ -86,7 +86,6 @@ function DealEditor({ ed, setEd, products, cats }: { ed: Ed; setEd: (e: Ed | nul
   }
   const auto = ed.kind === 'nxm' ? `${ed.buy}x${ed.pay}` : 'Combo'
   const save = async () => {
-    if (ed.id?.startsWith('local-')) return toast('Esta promoción aún se está subiendo. Intenta en un momento.', true)
     if (ed.when === 'sched' && !ed.starts_on && !ed.ends_on && !ed.days.length && !ed.from) return toast('Elige días, horas o fechas, o marca "Siempre"', true)
     const sc = ed.when === 'sched'
     const r = await run(saveDealAction({

@@ -173,12 +173,12 @@ const R: Record<string, (s: Snap, a: any[], op: { id: string; at: string; user?:
   },
   setQrDestinationAction(s, [, type, url]) { const q = pages(s).qr?.qr; if (q) { q.type = type; q.url = url } },
   // 2x1 / combos: se ven al instante en el teléfono y en la caja; al subirse, el servidor confirma
-  saveDealAction(s, [d]) {
+  saveDealAction(s, [d], op) {
     const p = pages(s).promociones
     const prods: any[] = [...(p?.dealProducts ?? []), ...(s.pos?.products ?? [])]
     const info = (id: string) => prods.find((x) => x.id === id)
     const deal = {
-      id: d.id ?? `local-deal:${uuid()}`, name: d.name, kind: d.kind, buy: d.buy ?? null, pay: d.pay ?? null, price: d.price != null ? String(d.price) : null,
+      id: d.id ?? `local-deal:${op.id}`, name: d.name, kind: d.kind, buy: d.buy ?? null, pay: d.pay ?? null, price: d.price != null ? String(d.price) : null,
       description: d.description ?? null, starts_on: d.starts_on ?? null, ends_on: d.ends_on ?? null, days: d.days ?? [], from: d.from ?? null, to: d.to ?? null,
       active: d.active !== false, catalog: d.catalog !== false,
       items: (d.items ?? []).map((i: any) => { const x = info(i.product_id); return { product_id: i.product_id, qty: i.qty, name: x?.name ?? 'Producto', price: String(x?.sale_price ?? x?.price ?? 0), image: x?.img ?? x?.images?.[0] ?? null } }),

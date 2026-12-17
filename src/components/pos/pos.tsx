@@ -176,15 +176,18 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
   }, [keep, ready, draftKey, lines, disc, current, form, done, quoteDone])
 
   // Si hay una captura a medias, avisa antes de salir del punto de venta
+  const leaveLink = useRef<{ a: HTMLAnchorElement; pass: boolean } | null>(null)
   useEffect(() => {
     if (!dirty) return
     const onClick = (e: MouseEvent) => {
+      if (leaveLink.current?.pass) return
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
       const a = (e.target as HTMLElement).closest('a[href]') as HTMLAnchorElement | null
       if (!a || a.target === '_blank' || a.closest('.cdlg')) return
       const url = new URL(a.href, location.href)
       if (url.origin !== location.origin || url.pathname === location.pathname) return
       e.preventDefault(); e.stopPropagation()
+      leaveLink.current = { a, pass: false }
       setConfirmLeave({ href: url.pathname + url.search })
     }
     const onUnload = (e: BeforeUnloadEvent) => { e.preventDefault() }
@@ -298,6 +301,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
   const newSale = () => { setPlusTax(false); setHold(false); setDone(null); setQuoteDone(null); setLines([]); setForm({}); setDisc({ type: 'pct', value: '' }); setPaying(false); setPreorder(false); setQuote(false); if (appointment) router.replace('/app/pos'); router.refresh() }
 
   const [catMenu, setCatMenu] = useState(false)
+  const [promoPick, setPromoPick] = useState(false)
 
   if (!hasSession) {
     return (
@@ -335,6 +339,11 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
             <Icon name="filter" size={17} /> <span>{catName}</span> <Icon name="chevD" size={14} />
           </button>
         ) : null}
+        {hasPromos ? (
+          <button type="button" className="fbtn pos-promo-btn" onClick={() => setPromoPick(true)} aria-label="Elegir una promoción">
+            <Icon name="tag" size={17} /> <span>Promos</span>
+          </button>
+        ) : null}
         <label className="search pos-q"><Icon name="search" size={18} />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar producto" aria-label={searchPh} />
           {q ? <button type="button" className="pos-qx" onClick={() => setQ('')} aria-label="Borrar búsqueda"><Icon name="x" size={16} /></button> : null}
@@ -355,6 +364,48 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
           </>
         ) : null}
       </div>
+      {promoPick ? (
+        <Sheet tall title="Promociones" onClose={() => setPromoPick(false)}
+          footer={<button type="button" className="btn" onClick={() => setPromoPick(false)}><Icon name="check" /> Listo{count ? ` · ${count} ${count === 1 ? 'artículo' : 'artículos'}` : ''}</button>}>
+          <p className="hint" style={{ margin: '0 0 12px' }}>Toca una promoción o producto para agregarlo a la cuenta.</p>
+          {liveCombos.length ? (
+            <>
+              <h6 className="pp-h">Combos</h6>
+              <div className="tiles gtiles pick-grid">
+                {liveCombos.map((d) => {
+                  const l = comboLine(d)
+                  if (!l) return null
+                  const n = lines.filter((x) => x.deal_id === d.id).reduce((a, x) => a + x.qty, 0)
+                  return (
+                    <GridTile key={d.id} img={storageUrl(d.items[0]?.image ?? null)} name={d.name} price={centsMoney(l.unit, true)} icon={iconFor}
+                      tags={[{ t: 'Combo' }]} qty={n || null} sel={!!n} onClick={() => push({ ...l })} label={`Agregar ${d.name}`}
+                      sub={l.list && l.list > l.unit ? `Ahorra ${centsMoney(l.list - l.unit, true)}` : null} />
+                  )
+                })}
+              </div>
+            </>
+          ) : null}
+          {deals.filter((d) => d.kind === 'nxm' && liveIds.has(d.id)).map((d) => {
+            const ps = products.filter((p) => d.items.some((i) => i.product_id === p.id))
+            if (!ps.length) return null
+            return (
+              <div key={d.id}>
+                <h6 className="pp-h">{d.name} <span>{dealTag(d)}</span></h6>
+                <div className="tiles gtiles pick-grid">
+                  {ps.map((p) => {
+                    const n = qtyOf(p.id)
+                    return (
+                      <GridTile key={p.id} img={storageUrl(p.images[0])} name={p.name} icon={iconFor} out={p.sold_out} sel={!!n} tags={[{ t: dealTag(d) }]}
+                        qty={n ? (p.sale_unit === 'pieza' ? n : qtyLabel(n, p.sale_unit)) : null} onClick={() => tap(p)} label={`Agregar ${p.name}`}
+                        price={centsMoney(toCents(p.sale_price ?? p.price), true)} />
+                    )
+                  })}
+                </div>
+              </div>
+            )
+          })}
+        </Sheet>
+      ) : null}
       {!desktop && !paying && !done && !quoteDone ? (
         <div className="paybar">
           {count ? (
@@ -512,7 +563,11 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
           text={`Se borrará ${KIND_LABEL[current]} que llevas.`}
           ok={confirmLeave.kind ? 'Borrar y cambiar' : 'Borrar y salir'}
           onCancel={() => setConfirmLeave(null)}
-          onOk={() => { const c = confirmLeave; setConfirmLeave(null); clearAll(); if (c.kind) applyKind(c.kind); else if (c.href) router.push(c.href) }} />
+          onOk={() => { const c = confirmLeave; setConfirmLeave(null); clearAll(); if (c.kind) applyKind(c.kind); else if (c.href) {
+            // Se repite el toque en el enlace elegido: así el menú lateral se cierra y abre esa pantalla
+            const l = leaveLink.current
+            if (l && l.a.isConnected) { l.pass = true; l.a.click(); leaveLink.current = null } else router.push(c.href)
+          } }} />
       ) : null}
       {whatsapp ? null : null}
       {optEdit ? <OptionSheet front p={optEdit.p} initial={lines.find((l) => l.key === optEdit.key)?.option_ids} ok="Cambiar" onClose={() => setOptEdit(null)} onPick={(chosen) => { replaceOptions(optEdit.key, optEdit.p, chosen); setOptEdit(null) }} /> : null}

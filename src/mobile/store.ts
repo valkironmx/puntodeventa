@@ -142,6 +142,24 @@ export async function callNow(payload: { mod: string; fn: string; args: unknown[
   }
 }
 
+/**
+ * Cambia un movimiento que aún no se sube (p. ej. editar una promoción creada sin internet).
+ * Espera a que termine una subida en curso. Devuelve 'pending' si se cambió en la cola,
+ * o el resultado del servidor si ya se había subido (para seguir con el dato real).
+ */
+export async function editPending(opId: string, change: (op: Op) => Op | null): Promise<{ pending: true } | { pending: false; data: unknown }> {
+  if (syncP) await syncP.catch(() => undefined)
+  const op = state.outbox.find((o) => o.id === opId)
+  if (!op) return { pending: false, data: lastResults[opId] }
+  const next = change(structuredClone(op))
+  const failed = { ...state.failed }; delete failed[opId]
+  set({ outbox: next ? state.outbox.map((o) => (o.id === opId ? next : o)) : state.outbox.filter((o) => o.id !== opId), failed })
+  reapply()
+  await saveData()
+  soon()
+  return { pending: true }
+}
+
 export async function removeOp(id: string) {
   const failed = { ...state.failed }; delete failed[id]
   set({ outbox: state.outbox.filter((o) => o.id !== id), failed })
