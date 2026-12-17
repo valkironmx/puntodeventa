@@ -15,7 +15,7 @@ export async function registerSaleAction(input: SaleInput): Promise<Res<SaleResu
     const d = saleSchema.parse({ ...input, appointment_id: null })
     if (!d.extra && d.payments.length === 0) throw new Error('Indica cómo te pagan')
     if (d.extra && new Date(d.extra.delivery_at).getTime() < Date.now() - 60 * 60 * 1000) throw new Error('La fecha de entrega ya pasó')
-    const t = saleTotals(d.items)
+    const t = saleTotals(d.items, !!d.extra?.plus_tax)
     const paid = d.payments.reduce((a, p) => a + toCents(p.amount), 0)
     if (d.extra && paid > toCents(t.total)) throw new Error('El anticipo no puede ser mayor al total')
     if (!d.extra && paid !== toCents(t.total)) throw new Error(`Los pagos (${fromCents(paid)}) no cuadran con el total (${t.total})`)

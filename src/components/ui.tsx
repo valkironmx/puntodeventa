@@ -12,12 +12,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const show = useCallback((msg: string, bad = false) => {
     setT({ msg, bad, on: true })
     if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => setT((x) => ({ ...x, on: false })), 2600)
+    timer.current = setTimeout(() => setT((x) => ({ ...x, on: false })), bad ? 3200 : 2000)
   }, [])
   return (
     <ToastCtx.Provider value={show}>
       {children}
-      <div className={`toast ${t.on ? 'show' : ''}`} style={t.bad ? { background: '#C53030' } : undefined} role="status">
+      <div className={`toast ${t.on ? 'show' : ''} ${t.bad ? 'bad' : 'ok'}`} role={t.bad ? 'alert' : 'status'}>
         <Icon name={t.bad ? 'x' : 'check'} size={16} /> {t.msg}
       </div>
     </ToastCtx.Provider>
@@ -38,7 +38,7 @@ export function useAction() {
       return (r.data ?? true) as T | true
     } catch (e) {
       if (e && typeof e === 'object' && 'digest' in e && String((e as { digest: unknown }).digest).startsWith('NEXT_REDIRECT')) throw e
-      toast('Ocurrió un error. Intenta de nuevo.', true); return null
+      toast('No se guardó. Intenta nuevamente.', true); return null
     } finally { setBusy(false) }
   }, [toast])
   return { run, busy }

@@ -1997,3 +1997,23 @@ html.kb-open .sticky,html.kb-open .fab,html.kb-open .pos-charge,html.kb-open .sh
 html.kb-open .scroll{padding-bottom:70px}
 .kb-done{position:fixed;right:14px;bottom:10px;z-index:200;display:inline-flex;align-items:center;gap:6px;height:44px;padding:0 18px;border:0;border-radius:999px;background:#16A34A;color:#fff;font:inherit;font-size:15.5px;font-weight:700;box-shadow:0 6px 18px -6px rgba(22,163,74,.7);cursor:pointer;-webkit-tap-highlight-color:transparent}
 .kb-done svg{color:#fff}
+
+/* Mini aviso arriba: verde si se guardó, rojo si falta algo o hay que intentar de nuevo */
+.toast{top:calc(var(--sat) + 12px)!important;bottom:auto!important;left:50%;transform:translate(-50%,-24px)!important;max-width:calc(100% - 32px);width:max-content;padding:10px 16px!important;border-radius:999px!important;font-size:14.5px!important;font-weight:600!important;box-shadow:0 10px 24px -10px rgba(0,0,0,.35);z-index:1000!important;line-height:1.3}
+.toast.show{transform:translate(-50%,0)!important}
+.toast.ok{background:#16A34A!important;color:#fff}
+.toast.bad{background:#DC2626!important;color:#fff}
+.toast svg{flex:none;color:#fff}
+
+/* Existencias disponibles en la venta */
+.tile .tile-stock{display:block;font-size:13px;font-weight:600;color:#157347;margin-top:2px}
+.tile .tile-stock.low{color:#B45309}
+.tile .tile-stock.out{color:var(--red)}
+.ln-stock{display:block;font-size:13px;font-weight:600;color:#157347;margin-top:2px}
+.ln-stock.low{color:#B45309}.ln-stock.out{color:var(--red)}
+
+/* Interruptor Precio + IVA (cotización y pedido) */
+.tax-tg{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;margin:10px 0 4px;border:1px solid var(--line);border-radius:14px;background:#fff}
+.tax-tg b{display:block;font-size:15px}
+.tax-tg small{display:block;font-size:13px;color:var(--mut);margin-top:1px}
+.tax-tg.on{border-color:var(--y);background:color-mix(in srgb,var(--y) 10%,#fff)}

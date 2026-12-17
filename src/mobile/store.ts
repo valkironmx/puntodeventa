@@ -425,12 +425,13 @@ export async function discard(id: string) {
 }
 
 /* ---------- Cálculos locales (los mismos del servidor) ---------- */
-export function saleTotals(items: { product_id: string | null; unit_price?: string; unit_override?: string; qty: string; title?: string; notes?: string; option_ids?: string[]; deal_id?: string; free?: number }[]) {
+export function saleTotals(items: { product_id: string | null; unit_price?: string; unit_override?: string; qty: string; title?: string; notes?: string; option_ids?: string[]; deal_id?: string; free?: number }[], plusTax = false) {
   const snap = state.snap
   const rate = Number(snap.pos.rate)
   const lines = items.flatMap((it) => {
     const p = snap.pos.products.find((x: any) => x.id === it.product_id)
-    const mode: TaxMode = p?.tax_mode ?? snap.pos.globalMode
+    const m0: TaxMode = p?.tax_mode ?? snap.pos.globalMode
+    const mode: TaxMode = plusTax && m0 === 'included' ? 'plus' : m0
     const unit = toCents(it.unit_override ?? it.unit_price ?? '0')
     const opts = p ? p.groups.flatMap((g: any) => g.options.filter((o: any) => it.option_ids?.includes(o.id)).map((o: any) => o.label)) : []
     const listCents = it.unit_override !== undefined && p ? toCents(p.sale_price ?? p.price) + p.groups.flatMap((g: any) => g.options.filter((o: any) => it.option_ids?.includes(o.id))).reduce((a: number, o: any) => a + toCents(o.price_delta), 0) : null

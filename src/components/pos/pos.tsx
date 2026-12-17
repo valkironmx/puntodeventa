@@ -2,12 +2,13 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { CartSummary } from './cart-summary'
 import { openCashAction, registerSaleAction, saveQuoteAction, type SaleResult } from '@/app/actions/sales'
 import type { PubGroup, PubOption, PubProduct } from '@/components/catalog/catalog-client'
 import { Icon } from '@/components/icons'
 import { DateField, FieldsEditor, PhoneInput, longDate, longTime } from '@/components/inputs'
 import { Ticket, type TicketSale, type TicketSettings } from '@/components/ticket/ticket'
-import { AppBar, Field, Fold, NumPad, Ph, Seg, Sheet, useAction, useIsDesktop, useToast } from '@/components/ui'
+import { AppBar, Field, Fold, NumPad, Ph, Seg, Sheet, Sw, useAction, useIsDesktop, useToast } from '@/components/ui'
 import { exportJpg } from '@/lib/export-image'
 import { fmtDateTime, folio, qtyLabel, storageUrl, unitSuffix, waLink } from '@/lib/format'
 import { ORDER_TYPE_LABELS } from '@/lib/mode-defaults'
@@ -56,6 +57,8 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
   const [done, setDone] = useState<{ r: SaleResult; sale: TicketSale } | null>(null)
   const [opening, setOpening] = useState('')
   const [preorder, setPreorder] = useState(false)
+  // Cotización o pedido con "Precios + IVA" (apagado = precios con IVA incluido)
+  const [plusTax, setPlusTax] = useState(false)
   const [quote, setQuote] = useState(false)
   const [quoteDone, setQuoteDone] = useState<string | null>(null)
   const [hold, setHold] = useState(false)
@@ -88,14 +91,15 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
     const paid = l.qty - f
     return [...(paid > 0 ? [{ ...l, qty: paid }] : []), { ...l, key: `${l.key}|free`, qty: f, unit: 0, list: l.list ?? l.unit, promo: true, notes: [l.notes, name].filter(Boolean).join(' · ') }]
   })
-  const gross = sumLines(split(lines).map((l) => calcLine(l.unit, l.qty, l.mode, rate)))
+  const tm = (m: TaxMode): TaxMode => (!plusTax ? m : quote ? 'plus' : preorder && m === 'included' ? 'plus' : m)
+  const gross = sumLines(split(lines).map((l) => calcLine(l.unit, l.qty, tm(l.mode), rate)))
   const discWanted = disc.type === 'amount' ? toCents(disc.value) : Math.round(gross.total * Math.min(100, Number(disc.value) || 0) / 100)
   const discCents = Math.max(0, Math.min(discWanted, gross.total))
   const factor = gross.total > 0 ? (gross.total - discCents) / gross.total : 1
   // Descuento general: se reparte en el precio de cada producto (queda como precio especial en el ticket)
   const discLines: Line[] = discCents > 0 ? lines.map((l) => ({ ...l, unit: Math.round(l.unit * factor), list: l.list ?? l.unit, disc: l.list === undefined || !!l.deal_id })) : lines
   const effLines: Line[] = split(discLines)
-  const doc = sumLines(effLines.map((l) => calcLine(l.unit, l.qty, l.mode, rate)))
+  const doc = sumLines(effLines.map((l) => calcLine(l.unit, l.qty, tm(l.mode), rate)))
   // Combos en la cuenta cuya promoción ya terminó
   const expired = useMemo(() => [...new Set(lines.filter((l) => l.deal_id && !liveIds.has(l.deal_id)).map((l) => l.title))], [lines, liveIds])
   const removeExpired = () => setLines((c) => c.filter((l) => !l.deal_id || liveIds.has(l.deal_id)))
@@ -139,7 +143,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
   const extraDisc = gross.total - doc.total
   const dirty = lines.length > 0 && !done && !quoteDone
   const [confirmLeave, setConfirmLeave] = useState<{ kind?: 'sale' | 'pre' | 'quote'; href?: string } | null>(null)
-  const clearAll = () => { setLines([]); setDisc({ type: 'pct', value: '' }); setPaying(false); setForm({}) }
+  const clearAll = () => { setPlusTax(false); setLines([]); setDisc({ type: 'pct', value: '' }); setPaying(false); setForm({}) }
 
   // Captura a medias por persona: se guarda en el dispositivo y se recupera al volver a entrar
   const [form, setForm] = useState<DraftForm>({})
@@ -185,8 +189,49 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
   }, [dirty])
   const count = lines.reduce((a, l) => a + (l.saleUnit === 'pieza' ? l.qty : 1), 0)
   const qtyOf = (id: string) => lines.filter((l) => l.product_id === id).reduce((a, l) => a + l.qty, 0)
+  // ----- Existencias: cuántas quedan disponibles conforme se agregan a la cuenta (no aplica a cotizaciones) -----
+  const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
+  const inCart = (ls: Line[], pid: string, oid?: string) => ls.filter((l) => l.product_id === pid && (!oid || l.option_ids.includes(oid))).reduce((a, l) => a + l.qty, 0)
+  const optStock = (p: PubProduct) => p.track_stock ? p.groups.flatMap((g) => g.options).filter((o) => o.track_stock) : []
+  /** Cuántas quedan del producto (o de la opción) restando lo que ya está en la cuenta; null si no lleva existencias */
+  const leftOf = (p: PubProduct, ls: Line[] = lines, o?: PubOption): number | null => {
+    if (!p.track_stock || quote) return null
+    if (o) return o.track_stock ? +(Number(o.stock) - inCart(ls, p.id, o.id)).toFixed(3) : null
+    const os = optStock(p)
+    if (os.length) return +os.reduce((a, x) => a + Math.max(0, Number(x.stock) - inCart(ls, p.id, x.id)), 0).toFixed(3)
+    return +(Number(p.stock) - inCart(ls, p.id)).toFixed(3)
+  }
+  /** Mensaje si la cuenta nueva pide más de lo que hay (solo cuando aumentó) */
+  const overStock = (next: Line[], prev: Line[]): string | null => {
+    if (quote) return null
+    for (const pid of new Set(next.map((l) => l.product_id).filter(Boolean) as string[])) {
+      const p = byId.get(pid)
+      if (!p?.track_stock) continue
+      const os = optStock(p)
+      if (os.length) {
+        for (const o of os) {
+          const n = inCart(next, pid, o.id)
+          if (n > Number(o.stock) && n > inCart(prev, pid, o.id)) return Number(o.stock) > 0 ? `Solo quedan ${Number(o.stock)} de ${p.name} ${o.label}` : `${p.name} ${o.label} está agotado`
+        }
+      } else {
+        const n = inCart(next, pid)
+        if (n > Number(p.stock) && n > inCart(prev, pid)) return Number(p.stock) > 0 ? `Solo quedan ${Number(p.stock)} de ${p.name}` : `${p.name} está agotado`
+      }
+    }
+    return null
+  }
+  const linesRef = useRef(lines)
+  linesRef.current = lines
+  const setLinesSafe = (u: Line[] | ((c: Line[]) => Line[])) => {
+    const prev = linesRef.current
+    const next = typeof u === 'function' ? u(prev) : u
+    const msg = overStock(next, prev)
+    if (msg) { toast(msg, true); return }
+    linesRef.current = next
+    setLines(next)
+  }
 
-  const push = (l: Line) => setLines((c) => {
+  const push = (l: Line) => setLinesSafe((c) => {
     const i = c.findIndex((x) => x.key === l.key)
     if (i >= 0) { const n = [...c]; n[i] = { ...n[i], qty: +(n[i].qty + l.qty).toFixed(3) }; return n }
     return [...c, l]
@@ -200,6 +245,8 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
   // Los productos por kilo/metro piden la cantidad.
   const tap = (p: PubProduct) => {
     if (p.sold_out) return toast(`${p.name} está agotado`, true)
+    const left = leftOf(p)
+    if (left !== null && left <= 0) return toast(`Ya no quedan ${p.name}`, true)
     if (p.groups.length) return setOptFor(p)
     const chosen: PubOption[] = []
     const unit = toCents(p.sale_price ?? p.price) + chosen.reduce((a, o) => a + toCents(o.price_delta), 0)
@@ -213,7 +260,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
     const p = l?.product_id ? products.find((x) => x.id === l.product_id) : null
     if (p) setOptEdit({ p, key })
   }
-  const replaceOptions = (key: string, p: PubProduct, chosen: PubOption[]) => setLines((c) => {
+  const replaceOptions = (key: string, p: PubProduct, chosen: PubOption[]) => setLinesSafe((c) => {
     const old = c.find((x) => x.key === key)
     if (!old) return c
     const unit = toCents(p.sale_price ?? p.price) + chosen.reduce((a, o) => a + toCents(o.price_delta), 0)
@@ -243,7 +290,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
       await printTicketBt(st, { ...sale, folio: folioN }, { business: ticket.business, cashier, device, qrUrl: ticket.qrUrl, qrLabel: ticket.qrLabel, taxRate: ticket.taxRate, drawer: !!st.open_cash_drawer && sale.payments.some((p) => p.method === 'cash') }, node)
     } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo imprimir', true) }
   }
-  const newSale = () => { setHold(false); setDone(null); setQuoteDone(null); setLines([]); setForm({}); setDisc({ type: 'pct', value: '' }); setPaying(false); setPreorder(false); setQuote(false); if (appointment) router.replace('/app/pos'); router.refresh() }
+  const newSale = () => { setPlusTax(false); setHold(false); setDone(null); setQuoteDone(null); setLines([]); setForm({}); setDisc({ type: 'pct', value: '' }); setPaying(false); setPreorder(false); setQuote(false); if (appointment) router.replace('/app/pos'); router.refresh() }
 
   const [kindMenu, setKindMenu] = useState(false)
   const [catMenu, setCatMenu] = useState(false)
@@ -342,6 +389,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
                 {nxmTag.has(p.id) && !quote ? <span className="tile-deal">{nxmTag.get(p.id)}</span> : null}
                 <Ph src={storageUrl(p.images[0])} name={p.name} />
                 <b>{p.name}</b>
+                {(() => { const left = p.sold_out ? null : leftOf(p); return left === null ? null : <span className={`tile-stock ${left <= 0 ? 'out' : left <= 3 ? 'low' : ''}`}>{left <= 0 ? 'Sin existencias' : `Quedan ${qtyLabel(left, p.sale_unit)}`}</span> })()}
                 <span className="pp">{p.sold_out ? 'Agotado' : `${centsMoney(toCents(p.sale_price ?? p.price) + defaultOptions(p).reduce((a, o) => a + toCents(o.price_delta), 0), true)}${unitSuffix(p.sale_unit)}`}</span>
               </button>
             )
@@ -369,7 +417,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
           </div>
         </Sheet>
       ) : null}
-      {optFor ? <OptionSheet p={optFor} onClose={() => setOptFor(null)} onPick={(chosen, qty) => { const p = optFor; setOptFor(null); addProduct(p, chosen, qty ?? 1) }} /> : null}
+      {optFor ? <OptionSheet p={optFor} left={(o) => leftOf(optFor, lines, o)} onClose={() => setOptFor(null)} onPick={(chosen, qty) => { const p = optFor; setOptFor(null); addProduct(p, chosen, qty ?? 1) }} /> : null}
       {qtyFor ? <QtySheet info={qtyFor} onClose={() => setQtyFor(null)} onOk={(qty) => {
         const { p, option_ids, opts, unit } = qtyFor
         push({ key: `${p.id}|${option_ids.join(',')}`, product_id: p.id, option_ids, title: p.name, unit, qty, saleUnit: p.sale_unit, mode: p.tax_mode, opts, notes: '' })
@@ -382,13 +430,13 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
           <div className="empty"><Icon name="bag" size={30} /><br />{preorder ? 'Toca los productos del pedido.' : quote ? 'Toca los productos a cotizar.' : 'Toca productos para agregarlos a la venta.'}</div></aside>
       ) : null}
       {quote && ((desktop && lines.length > 0) || (!desktop && paying)) && !quoteDone ? (
-        <QuoteSheet inline={desktop} lines={lines} setLines={setLines} doc={doc} rate={rate} onClose={() => setPaying(false)} busy={busy}
+        <QuoteSheet inline={desktop} lines={lines} setLines={setLines} doc={doc} rate={rate} plusTax={plusTax} setPlusTax={setPlusTax} onClose={() => setPaying(false)} busy={busy}
           initial={form.quote} onForm={(quote) => setForm((f) => ({ ...f, quote }))}
           onSave={async (c) => {
             const id = await run(saveQuoteAction({
-              client_name: c.name, client_phone: c.phone, client_email: c.email, status: 'pending', valid_days: c.days, prices_plus_tax: false, custom_fields: [], notes: c.notes,
+              client_name: c.name, client_phone: c.phone, client_email: c.email, status: 'pending', valid_days: c.days, prices_plus_tax: plusTax, custom_fields: [], notes: c.notes,
               items: lines.map((l) => ({ product_id: l.product_id, title: l.title, description: [...l.opts, l.notes].filter(Boolean).join(' · ') || undefined,
-                unit_price: fromCents(calcLine(l.unit, 1, l.mode, rate).total), qty: String(l.qty), sale_unit: l.saleUnit })),
+                unit_price: fromCents(plusTax ? l.unit : calcLine(l.unit, 1, l.mode, rate).total), qty: String(l.qty), sale_unit: l.saleUnit })),
             }), 'Cotización guardada')
             if (typeof id === 'string') { setQuoteDone(id); setLines([]); setPaying(false) }
           }} />
@@ -403,7 +451,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
         </div>
       ) : null}
       {!quote && ((desktop && lines.length > 0) || (!desktop && paying)) && !done ? (
-        <PaySheet key={preorder ? 'pre' : 'sale'} promo={promo} optionable={optionable} onOptions={editOptions} inline={desktop} preorder={preorder} lines={lines} setLines={setLines} doc={doc} rate={rate} disc={disc} setDisc={setDisc} gross={gross.total} extraDisc={extraDisc} orderTypes={orderTypes} mode={mode} busy={busy}
+        <PaySheet key={preorder ? 'pre' : 'sale'} plusTax={plusTax} setPlusTax={setPlusTax} stockLeft={(pid) => { const p = byId.get(pid); return p ? leftOf(p) : null }} promo={promo} optionable={optionable} onOptions={editOptions} inline={desktop} preorder={preorder} lines={lines} setLines={setLinesSafe} doc={doc} rate={rate} disc={disc} setDisc={setDisc} gross={gross.total} extraDisc={extraDisc} orderTypes={orderTypes} mode={mode} busy={busy}
           defaultName={appointment?.customer ?? ''} fieldSuggestions={fieldSuggestions} onClose={() => setPaying(false)}
           initial={form.pay} onForm={(pay) => setForm((f) => ({ ...f, pay }))}
           onPay={async (p) => {
@@ -417,7 +465,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
               deals: nxm.applied.map((a) => a.deal.id), at: new Date().toISOString(),
               payments, cash_received: cashPaid > 0 ? fromCents(p.received) : null,
               customer_name: p.name || null, order_type: p.orderType as 'mostrador', table_label: p.table || null, appointment_id: appointment?.id ?? null,
-              extra: preorder ? { preorder: true, delivery_at: p.deliveryAt, phone: p.phone, notes: p.notes, custom_fields: p.fields } : null,
+              extra: preorder ? { preorder: true, delivery_at: p.deliveryAt, phone: p.phone, notes: p.notes, custom_fields: p.fields, ...(plusTax ? { plus_tax: true } : {}) } : null,
             }))
             if (!r || r === true) return
             const paid = p.payments.reduce((a, x) => a + x.amount, 0)
@@ -486,7 +534,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
   )
 }
 
-export function OptionSheet({ p, onClose, onPick, initial, ok = 'Agregar', front }: { p: PubProduct; onClose: () => void; onPick: (chosen: PubOption[], qty?: number) => void; initial?: string[]; ok?: string; front?: boolean }) {
+export function OptionSheet({ p, onClose, onPick, initial, ok = 'Agregar', front, left }: { p: PubProduct; onClose: () => void; onPick: (chosen: PubOption[], qty?: number) => void; initial?: string[]; ok?: string; front?: boolean; left?: (o: PubOption) => number | null }) {
   const single = isSingle
   // Al agregar (no al cambiar una partida) también se elige cuántas piezas
   const askQty = !initial && p.sale_unit === 'pieza'
@@ -506,11 +554,12 @@ export function OptionSheet({ p, onClose, onPick, initial, ok = 'Agregar', front
           <div className="opt" style={{ marginTop: 8 }}>{g.name}</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             {g.options.map((o) => {
-              const out = optOut(p, o)
+              const lo = left ? left(o) : null
+              const out = optOut(p, o) || (lo !== null && lo <= 0)
               return (
                 <button key={o.id} disabled={out} className={`chip ${sel[g.id]?.includes(o.id) ? 'on' : ''}`} style={out ? { opacity: 0.4, textDecoration: 'line-through' } : undefined}
                   onClick={() => setSel((s) => { const cur = s[g.id] ?? []; return { ...s, [g.id]: single(g) ? [o.id] : cur.includes(o.id) ? cur.filter((x) => x !== o.id) : [...cur, o.id] } })}>
-                  {o.label}{Number(o.price_delta) ? ` +${centsMoney(toCents(o.price_delta), true)}` : ''}{o.track_stock ? ` (${Number(o.stock)})` : ''}
+                  {o.label}{Number(o.price_delta) ? ` +${centsMoney(toCents(o.price_delta), true)}` : ''}{lo !== null ? ` · quedan ${Math.max(0, lo)}` : o.track_stock && p.track_stock ? ` · ${Number(o.stock)}` : ''}
                 </button>
               )
             })}
@@ -576,8 +625,10 @@ interface DraftForm { pay?: PayForm; quote?: Partial<QuoteForm> }
 
 function money2(v: string) { return /^\d*\.?\d{0,2}$/.test(v) }
 
-function PaySheet({ inline, preorder, lines, setLines, doc, rate, disc, setDisc, gross, extraDisc, orderTypes, mode, busy, defaultName, fieldSuggestions, onClose, onPay, initial = {}, onForm, optionable, onOptions, promo }: {
+function PaySheet({ plusTax, setPlusTax, stockLeft, inline, preorder, lines, setLines, doc, rate, disc, setDisc, gross, extraDisc, orderTypes, mode, busy, defaultName, fieldSuggestions, onClose, onPay, initial = {}, onForm, optionable, onOptions, promo }: {
   optionable?: Set<string>; onOptions?: (key: string) => void; promo?: Promo
+  stockLeft?: (pid: string) => number | null
+  plusTax: boolean; setPlusTax: (v: boolean) => void
   inline?: boolean; preorder: boolean; lines: Line[]; setLines: (f: (c: Line[]) => Line[]) => void; doc: { subtotal: number; iva: number; total: number }; rate: number
   disc: Disc; setDisc: (d: Disc) => void; gross: number; extraDisc: number
   orderTypes: string[]; mode: string; busy: boolean; defaultName: string; fieldSuggestions: string[]
@@ -658,7 +709,8 @@ function PaySheet({ inline, preorder, lines, setLines, doc, rate, disc, setDisc,
               </button>
             ) : null}
             <small>{[...(l.product_id && optionable?.has(l.product_id) ? [] : l.opts), `${centsMoney(l.unit, true)}${unitSuffix(l.saleUnit)}`].join(' · ')}</small>
-            <span className="price" style={{ fontSize: 13.5 }}>{centsMoney(calcLine(l.unit, l.qty - (promo?.free[l.key]?.n ?? 0), l.mode, rate).total)}</span>
+            <span className="price" style={{ fontSize: 13.5 }}>{centsMoney(calcLine(l.unit, l.qty - (promo?.free[l.key]?.n ?? 0), preorder && plusTax && l.mode === 'included' ? 'plus' : l.mode, rate).total)}</span>
+            {(() => { const left = l.product_id && stockLeft ? stockLeft(l.product_id) : null; return left === null ? null : <span className={`ln-stock ${left <= 0 ? 'out' : left <= 3 ? 'low' : ''}`}>{left <= 0 ? 'Ya no quedan más' : `Quedan ${qtyLabel(left, l.saleUnit)}`}</span> })()}
             {l.deal_id ? <span className="pos-deal"><Icon name="tag" size={12} /> Combo · precio real <s>{centsMoney(l.list ?? l.unit, true)}</s>{(l.list ?? 0) > l.unit ? <em>Ahorra {centsMoney(((l.list ?? 0) - l.unit) * l.qty, true)}</em> : null}</span>
               : l.list !== undefined ? <span className="special">Precio especial · antes {centsMoney(l.list, true)}</span> : null}
             {promo?.free[l.key] ? <span className="pos-deal"><Icon name="tag" size={12} /> {promo.free[l.key].n} gratis · {promo.free[l.key].name}<em>−{centsMoney(calcLine(l.unit, promo.free[l.key].n, l.mode, rate).total, true)}</em></span> : null}
@@ -766,8 +818,10 @@ function PaySheet({ inline, preorder, lines, setLines, doc, rate, disc, setDisc,
     <>
       {pstep === 0 ? (
         <>
-          {lines.length ? linesJsx : <div className="empty" style={{ padding: 20 }}>Toca los productos del pedido.</div>}
+          {lines.length > 2 ? <CartSummary n={nProducts} titles={lines.map((l) => l.title)} open={showLines} onToggle={() => setShowLines((v) => !v)} /> : null}
+          {lines.length ? (lines.length <= 2 || showLines ? linesJsx : null) : <div className="empty" style={{ padding: 20 }}>Toca los productos del pedido.</div>}
           {lines.length ? <DiscountBox disc={disc} setDisc={setDisc} gross={gross} applied={extraDisc} /> : null}
+          <TaxToggle on={plusTax} onChange={setPlusTax} rate={rate} />
           {totalsJsx}
         </>
       ) : null}
@@ -843,11 +897,7 @@ function PaySheet({ inline, preorder, lines, setLines, doc, rate, disc, setDisc,
   const saleMain = (
     <>
       {lines.length > 2 ? (
-        <button type="button" className={`co-sum ${showLines ? 'open' : ''}`} onClick={() => setShowLines((v) => !v)} aria-expanded={showLines}>
-          <span className="co-sum-n">{nProducts}</span>
-          <span className="co-sum-t"><b>{nProducts === 1 ? 'producto' : 'productos'}</b><small>{lines.map((l) => l.title).join(', ')}</small></span>
-          <span className="co-sum-a">{showLines ? 'Ocultar' : 'Ver'} <Icon name="chevD" size={14} /></span>
-        </button>
+        <CartSummary n={nProducts} titles={lines.map((l) => l.title)} open={showLines} onToggle={() => setShowLines((v) => !v)} />
       ) : null}
       {lines.length <= 2 || showLines ? linesJsx : null}
       {promo?.warn && lines.length > 2 && !showLines ? promo.warn : null}
@@ -963,7 +1013,8 @@ function SumRow({ label, onEdit, children }: { label: string; onEdit: () => void
   )
 }
 
-function QuoteSheet({ inline, lines, setLines, doc, rate, busy, onClose, onSave, initial = {}, onForm }: {
+function QuoteSheet({ plusTax, setPlusTax, inline, lines, setLines, doc, rate, busy, onClose, onSave, initial = {}, onForm }: {
+  plusTax: boolean; setPlusTax: (v: boolean) => void
   inline?: boolean; lines: Line[]; setLines: (f: (c: Line[]) => Line[]) => void; doc: { subtotal: number; iva: number; total: number }; rate: number; busy: boolean
   onClose: () => void; onSave: (c: QuoteForm) => void
   initial?: Partial<QuoteForm>; onForm?: (f: QuoteForm) => void
@@ -978,15 +1029,18 @@ function QuoteSheet({ inline, lines, setLines, doc, rate, busy, onClose, onSave,
   }, [name, phone, email, days, notes])
   useEffect(() => { if (lines.length === 0 && !inline) onClose() }, [lines.length, onClose, inline])
   const step = (key: string, d: number) => setLines((c) => c.flatMap((l) => { if (l.key !== key) return [l]; const q = +(l.qty + d).toFixed(3); return q > 0 ? [{ ...l, qty: q }] : [] }))
+  const [showLines, setShowLines] = useState(() => lines.length <= 2)
+  const nItems = lines.reduce((a, l) => a + (l.saleUnit === 'pieza' ? l.qty : 1), 0)
   const ok = lines.length > 0 && (phone === '' || phone.length === 10) && (email === '' || /^\S+@\S+\.\S+$/.test(email))
   const body = (
     <>
-      {lines.map((l) => (
+      {lines.length > 2 ? <CartSummary n={nItems} titles={lines.map((l) => l.title)} open={showLines} onToggle={() => setShowLines((v) => !v)} /> : null}
+      {(lines.length <= 2 || showLines ? lines : []).map((l) => (
         <div className="citem" key={l.key}>
           <div style={{ minWidth: 0, flex: 1 }}>
             <b>{l.title}</b>
             <small>{[...l.opts, `${centsMoney(l.unit, true)}${unitSuffix(l.saleUnit)}`].join(' · ')}</small>
-            <span className="price" style={{ fontSize: 13.5 }}>{centsMoney(calcLine(l.unit, l.qty, l.mode, rate).total)}</span>
+            <span className="price" style={{ fontSize: 13.5 }}>{centsMoney(calcLine(l.unit, l.qty, plusTax ? 'plus' : l.mode, rate).total)}</span>
           </div>
           <div className="stp">
             <button onClick={() => step(l.key, l.saleUnit === 'pieza' ? -1 : -l.qty)} aria-label="Quitar"><Icon name={l.saleUnit === 'pieza' && l.qty > 1 ? 'minus' : 'trash'} size={13} /></button>
@@ -995,6 +1049,7 @@ function QuoteSheet({ inline, lines, setLines, doc, rate, busy, onClose, onSave,
           </div>
         </div>
       ))}
+      <TaxToggle on={plusTax} onChange={setPlusTax} rate={rate} />
       <div className="sec" style={{ marginTop: 10 }}>Cliente</div>
       <Field label="Nombre (opcional)"><input className="inp" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="Ej. Eventos Ana" /></Field>
       <div className="g2">
@@ -1009,19 +1064,26 @@ function QuoteSheet({ inline, lines, setLines, doc, rate, busy, onClose, onSave,
   )
   const foot = (
     <>
-        <div className="wfoot-tot">
-          <div><small>Total</small><b>{centsMoney(doc.total)}</b></div>
-          <div><small>Subtotal</small><b>{centsMoney(doc.subtotal)}</b></div>
-          <div><small>IVA {rate}%</small><b>{centsMoney(doc.iva)}</b></div>
-        </div>
+        <div className="co-disc">Subtotal {centsMoney(doc.subtotal)} · IVA {rate}% {centsMoney(doc.iva)}</div>
         <div className="wnav">
           <button type="button" className="btn" disabled={busy || !ok} onClick={() => onSave({ name: name.trim(), phone, email: email.trim(), days, notes })}>
-            <Icon name="check" /> {busy ? 'Guardando…' : 'Guardar cotización'}
+            <Icon name="check" /> {busy ? 'Guardando…' : `Guardar cotización · ${centsMoney(doc.total)}`}
           </button>
         </div>
     </>
   )
   return <PosPanel inline={inline} title="Nueva cotización" onClose={onClose} foot={foot}>{body}</PosPanel>
+}
+
+/** Interruptor de IVA para cotizaciones y pedidos: apagado = precios con IVA incluido */
+function TaxToggle({ on, onChange, rate }: { on: boolean; onChange: (v: boolean) => void; rate: number }) {
+  if (!rate) return null
+  return (
+    <div className={`tax-tg ${on ? 'on' : ''}`}>
+      <div><b>{on ? 'Precio + IVA' : 'Precios con IVA incluido'}</b><small>{on ? `Se suma el ${rate}% a cada precio` : 'Actívalo para sumar el IVA a los precios'}</small></div>
+      <Sw on={on} onChange={onChange} label="Precio + IVA" />
+    </div>
+  )
 }
 
 function DiscountBox({ disc, setDisc, gross, applied }: { disc: Disc; setDisc: (d: Disc) => void; gross: number; applied: number }) {

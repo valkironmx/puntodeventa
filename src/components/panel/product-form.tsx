@@ -66,7 +66,9 @@ export function ProductForm({ product, cats, terms, features, mode, businessId, 
       custom_fields: fields.filter((x) => x.label.trim()), images,
       groups: groups.map((g) => ({ ...g, options: g.options.filter((o) => o.label.trim()).map((o) => ({ ...o, price_delta: o.price_delta || '0', stock: o.stock || '0' })) })),
     }
-    if (await run(saveProductAction(payload), 'Guardado')) router.push('/app/catalogo')
+    // Con "Aplicar" del teclado se queda en la ficha para seguir editando (solo si ya existía)
+    const kb = Date.now() - ((window as { __kbApply?: number }).__kbApply ?? 0) < 1500
+    if (await run(saveProductAction(payload), 'Guardado') && !(kb && p?.id)) router.push('/app/catalogo')
   }
   const del = async () => {
     if (!confirm(`¿Eliminar "${f.name}"? Ya no aparecerá en el sistema.`)) return

@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { saveQuoteAction, type QuoteInput } from '@/app/actions/sales'
 import { Icon } from '@/components/icons'
+import { CartSummary } from '@/components/pos/cart-summary'
 import { Field, Seg, Sheet, SwRow, useAction } from '@/components/ui'
 import { qtyLabel } from '@/lib/format'
 import { centsMoney, toCents } from '@/lib/money'
@@ -18,6 +19,7 @@ export function QuoteEditor({ quote, products, rate }: { quote: QuoteData | null
   const [f, setF] = useState({ client_name: quote?.client_name ?? '', client_phone: quote?.client_phone ?? '', client_email: quote?.client_email ?? '', valid_days: String(quote?.valid_days ?? 15),
     prices_plus_tax: quote?.prices_plus_tax ?? false, notes: quote?.notes ?? '', status: quote && ['draft', 'pending', 'accepted', 'rejected', 'cancelled'].includes(quote.status) ? quote.status : 'pending' })
   const [items, setItems] = useState<Item[]>(quote?.items ?? [])
+  const [showItems, setShowItems] = useState(() => items.length <= 2)
   const [fields, setFields] = useState(quote?.custom_fields ?? [])
   const [pick, setPick] = useState(false)
   const [q, setQ] = useState('')
@@ -60,7 +62,8 @@ export function QuoteEditor({ quote, products, rate }: { quote: QuoteData | null
         <div className="sec" style={{ marginTop: 4 }}>Partidas</div>
         <div className="box">
           {items.length === 0 ? <div className="mut">Agrega productos del catálogo o un concepto libre.</div> : null}
-          {items.map((it, i) => (
+          {items.length > 2 ? <CartSummary n={items.length} label={items.length === 1 ? 'partida' : 'partidas'} titles={items.map((it) => it.title)} open={showItems} onToggle={() => setShowItems((v) => !v)} /> : null}
+          {(items.length <= 2 || showItems ? items : []).map((it, i) => (
             <div className="qline" key={i} style={{ flexWrap: 'wrap' }}>
               <div className="n"><b>{it.title}{it.product_id ? null : <span className="free">Libre</span>}</b><small>{it.description}</small></div>
               <div className="r"><b>{centsMoney(calcLine(toCents(it.unit_price), Number(it.qty) || 0, mode, rate).total)}</b></div>
@@ -78,7 +81,7 @@ export function QuoteEditor({ quote, products, rate }: { quote: QuoteData | null
           </div>
         </div>
         <div className="box">
-          <SwRow title="Precios + IVA" hint="Encendido: el IVA se suma a los precios. Apagado: precios con IVA incluido." on={f.prices_plus_tax} onChange={(v) => setF({ ...f, prices_plus_tax: v })} />
+          <SwRow title={f.prices_plus_tax ? 'Precio + IVA' : 'Precios con IVA incluido'} hint={f.prices_plus_tax ? `Se suma el ${rate}% a cada precio` : 'Actívalo para sumar el IVA a los precios'} on={f.prices_plus_tax} onChange={(v) => setF({ ...f, prices_plus_tax: v })} />
           <div className="calc">
             <div><span>Subtotal</span><b>{centsMoney(doc.subtotal)}</b></div>
             <div><span>IVA {rate}%</span><b>{centsMoney(doc.iva)}</b></div>

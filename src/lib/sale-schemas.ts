@@ -32,6 +32,8 @@ export const saleSchema = z.object({
     phone: z.string().trim().regex(/^(\d{10})?$/, 'El teléfono debe tener 10 dígitos'),
     notes: z.string().trim().max(600),
     custom_fields: z.array(z.object({ label: z.string().trim().min(1).max(40), value: z.string().trim().max(160) })).max(12),
+    /** Precios + IVA: el IVA se suma a los precios (por defecto vienen con IVA incluido) */
+    plus_tax: z.boolean().optional(),
   }).nullable().optional(),
 })
 export type SaleInput = z.input<typeof saleSchema>
