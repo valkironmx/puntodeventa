@@ -36,6 +36,17 @@ const isSingle = (g: PubGroup) => g.type === 'variant' || /tama|talla|opci/i.tes
 /** Opciones con las que entra un producto al tocarlo: la primera disponible de cada grupo de elegir uno, sin extras */
 const defaultOptions = (p: PubProduct) => p.groups.filter(isSingle).flatMap((g) => { const f = g.options.find((o) => !optOut(p, o)); return f ? [f] : [] })
 
+/** Cuántas promociones: − número + */
+function PromoStep({ n, name, onLess, onMore }: { n: number; name: string; onLess: () => void; onMore: () => void }) {
+  return (
+    <div className="pp-step">
+      <button type="button" disabled={!n} onClick={onLess} aria-label={`Quitar una ${name}`}><Icon name="minus" size={18} /></button>
+      <b aria-live="polite">{n}</b>
+      <button type="button" onClick={onMore} aria-label={`Agregar una ${name}`}><Icon name="plus" size={18} /></button>
+    </div>
+  )
+}
+
 export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashier, device, searchPh, ticket, autoPrint, appointment, whatsapp, globalMode, fieldSuggestions, canQuote, draftKey, deals = [] }: {
   products: PubProduct[]; cats: { id: string; name: string }[]; hasSession: boolean; rate: number; orderTypes: string[]; mode: string
   cashier: string; device: string; searchPh: string; ticket: TicketInfo; autoPrint: boolean
@@ -82,8 +93,8 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 20000); return () => clearInterval(t) }, [])
   const at = useMemo(() => new Date(now), [now])
   const liveIds = useMemo(() => new Set(deals.filter((d) => isLive(d, at)).map((d) => d.id)), [deals, at])
-  // 2x1 / 3x2: piezas gratis por partida (no aplica en cotizaciones)
-  const nxm = useMemo(() => (quote ? { free: {}, applied: [] } : applyNxm(lines.map((l) => ({ key: l.key, product_id: l.product_id, unit: l.unit, qty: l.qty, saleUnit: l.saleUnit, list: l.list, deal_id: l.deal_id })), deals, at)), [lines, deals, at, quote])
+  // 2x1 / 3x2: piezas gratis por partida (también en cotizaciones)
+  const nxm = useMemo(() => (applyNxm(lines.map((l) => ({ key: l.key, product_id: l.product_id, unit: l.unit, qty: l.qty, saleUnit: l.saleUnit, list: l.list, deal_id: l.deal_id })), deals, at)), [lines, deals, at, quote])
   /** Separa las piezas gratis en su propia partida (precio 0) */
   const split = (ls: Line[]): Line[] => ls.flatMap((l) => {
     const f = nxm.free[l.key] ?? 0
@@ -260,6 +271,28 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
     const unit = toCents(p.sale_price ?? p.price) + chosen.reduce((a, o) => a + toCents(o.price_delta), 0)
     push({ key: `${p.id}|${chosen.map((o) => o.id).join(',')}`, product_id: p.id, option_ids: chosen.map((o) => o.id), title: p.name, unit, qty: 1, saleUnit: p.sale_unit, mode: p.tax_mode, opts: chosen.map((o) => o.label), notes: '' })
   }
+  // Promociones: cada "una" agrega el combo o las piezas que pide (2x1 = 2 piezas) con sus productos
+  const promoCount = (d: Deal, p?: PubProduct) => d.kind === 'combo'
+    ? lines.filter((x) => x.deal_id === d.id).reduce((a, x) => a + x.qty, 0)
+    : p ? Math.floor(qtyOf(p.id) / Math.max(1, d.buy ?? 1)) : 0
+  const addPromo = (d: Deal, p?: PubProduct) => {
+    if (d.kind === 'combo') { const l = comboLine(d); if (l) push({ ...l }); return }
+    if (!p) return
+    if (p.sold_out) return toast(`${p.name} está agotado`, true)
+    addProduct(p, defaultOptions(p), Math.max(1, d.buy ?? 1))
+  }
+  const removePromo = (d: Deal, p?: PubProduct) => setLinesSafe((c) => {
+    let left = d.kind === 'combo' ? 1 : Math.max(1, d.buy ?? 1)
+    const out = [...c]
+    for (let i = out.length - 1; i >= 0 && left > 0; i--) {
+      const l = out[i]
+      if (d.kind === 'combo' ? l.deal_id !== d.id : l.product_id !== p?.id || !!l.deal_id) continue
+      const take = Math.min(left, l.qty)
+      left -= take
+      if (l.qty - take <= 0) out.splice(i, 1); else out[i] = { ...l, qty: +(l.qty - take).toFixed(3) }
+    }
+    return out
+  })
   // Cambiar tamaño o extras de una partida ya agregada
   const [optEdit, setOptEdit] = useState<{ p: PubProduct; key: string } | null>(null)
   const optionable = useMemo(() => new Set(products.filter((p) => p.groups.length).map((p) => p.id)), [products])
@@ -325,7 +358,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
     </div>
   ) : null
   const catName = cat === 'all' ? 'Todos' : cat === 'promos' ? 'Promos' : cats.find((c) => c.id === cat)?.name ?? 'Todos'
-  const hasPromos = !quote && (liveCombos.length > 0 || nxmTag.size > 0)
+  const hasPromos = liveCombos.length > 0 || nxmTag.size > 0
   const iconFor = mode === 'service' ? 'scissors' : mode === 'food' ? 'utensils' : 'box'
 
   return (
@@ -354,7 +387,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
             <div className="dd" role="listbox" aria-label="Categorías">
               <h6>Categorías</h6>
               <button type="button" role="option" aria-selected={cat === 'all'} className={`cl ${cat === 'all' ? 'on' : ''}`} onClick={() => { setCat('all'); setCatMenu(false) }}>Todos <span className="n">{products.length}</span></button>
-              {hasPromos ? <button type="button" role="option" aria-selected={cat === 'promos'} className={`cl ${cat === 'promos' ? 'on' : ''}`} onClick={() => { setCat('promos'); setCatMenu(false) }}>Promociones <span className="n">{liveCombos.length + nxmTag.size}</span></button> : null}
+              {hasPromos ? <button type="button" role="option" aria-selected={cat === 'promos'} className={`cl ${cat === 'promos' ? 'on' : ''}`} onClick={() => { setCatMenu(false); setPromoPick(true) }}>Promociones <span className="n">{liveCombos.length + nxmTag.size}</span></button> : null}
               {cats.map((c) => {
                 const n = products.filter((p) => p.category_id === c.id).length
                 if (!n) return null
@@ -367,43 +400,39 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
       {promoPick ? (
         <Sheet tall title="Promociones" onClose={() => setPromoPick(false)}
           footer={<button type="button" className="btn" onClick={() => setPromoPick(false)}><Icon name="check" /> Listo{count ? ` · ${count} ${count === 1 ? 'artículo' : 'artículos'}` : ''}</button>}>
-          <p className="hint" style={{ margin: '0 0 12px' }}>Toca una promoción o producto para agregarlo a la cuenta.</p>
-          {liveCombos.length ? (
-            <>
-              <h6 className="pp-h">Combos</h6>
-              <div className="tiles gtiles pick-grid">
-                {liveCombos.map((d) => {
-                  const l = comboLine(d)
-                  if (!l) return null
-                  const n = lines.filter((x) => x.deal_id === d.id).reduce((a, x) => a + x.qty, 0)
-                  return (
-                    <GridTile key={d.id} img={storageUrl(d.items[0]?.image ?? null)} name={d.name} price={centsMoney(l.unit, true)} icon={iconFor}
-                      tags={[{ t: 'Combo' }]} qty={n || null} sel={!!n} onClick={() => push({ ...l })} label={`Agregar ${d.name}`}
-                      sub={l.list && l.list > l.unit ? `Ahorra ${centsMoney(l.list - l.unit, true)}` : null} />
-                  )
-                })}
-              </div>
-            </>
-          ) : null}
-          {deals.filter((d) => d.kind === 'nxm' && liveIds.has(d.id)).map((d) => {
-            const ps = products.filter((p) => d.items.some((i) => i.product_id === p.id))
-            if (!ps.length) return null
-            return (
-              <div key={d.id}>
-                <h6 className="pp-h">{d.name} <span>{dealTag(d)}</span></h6>
-                <div className="tiles gtiles pick-grid">
-                  {ps.map((p) => {
-                    const n = qtyOf(p.id)
-                    return (
-                      <GridTile key={p.id} img={storageUrl(p.images[0])} name={p.name} icon={iconFor} out={p.sold_out} sel={!!n} tags={[{ t: dealTag(d) }]}
-                        qty={n ? (p.sale_unit === 'pieza' ? n : qtyLabel(n, p.sale_unit)) : null} onClick={() => tap(p)} label={`Agregar ${p.name}`}
-                        price={centsMoney(toCents(p.sale_price ?? p.price), true)} />
-                    )
-                  })}
+          <p className="hint" style={{ margin: '0 0 12px' }}>Elige cuántas promociones quieres: los productos se cargan solos a la {preorder ? 'orden' : quote ? 'cotización' : 'cuenta'}.</p>
+          {liveCombos.length === 0 && nxmTag.size === 0 ? <div className="empty">No hay promociones activas en este momento.</div> : null}
+          <div className="pp-list">
+            {liveCombos.map((d) => {
+              const l = comboLine(d)
+              if (!l) return null
+              const n = promoCount(d)
+              return (
+                <div key={d.id} className={`pp-row ${n ? 'on' : ''}`}>
+                  <button type="button" className="pp-main" onClick={() => addPromo(d)} aria-label={`Agregar ${d.name}`}>
+                    <span className="pp-img">{d.items[0]?.image ? <img src={storageUrl(d.items[0].image) ?? ''} alt="" /> : <Icon name="tag" size={22} />}</span>
+                    <span className="pp-txt"><b>{d.name} <em>Combo</em></b><small>{l.opts.map((o) => o.replace(/ \(.*\)$/, '')).join(' + ')}</small>
+                      <span className="pp-price">{centsMoney(l.unit, true)}{l.list && l.list > l.unit ? <s>{centsMoney(l.list, true)}</s> : null}</span></span>
+                  </button>
+                  <PromoStep n={n} name={d.name} onLess={() => removePromo(d)} onMore={() => addPromo(d)} />
                 </div>
-              </div>
-            )
-          })}
+              )
+            })}
+            {deals.filter((d) => d.kind === 'nxm' && liveIds.has(d.id)).flatMap((d) => products.filter((p) => d.items.some((i) => i.product_id === p.id)).map((p) => {
+              const n = promoCount(d, p)
+              const unit = toCents(p.sale_price ?? p.price)
+              return (
+                <div key={`${d.id}|${p.id}`} className={`pp-row ${n ? 'on' : ''}`}>
+                  <button type="button" className="pp-main" onClick={() => addPromo(d, p)} aria-label={`Agregar ${d.name}: ${p.name}`}>
+                    <span className="pp-img">{p.images[0] ? <img src={storageUrl(p.images[0]) ?? ''} alt="" /> : <Icon name={iconFor} size={22} />}</span>
+                    <span className="pp-txt"><b>{p.name} <em>{dealTag(d)}</em></b><small>{d.name} · llevas {d.buy}, pagas {d.pay}</small>
+                      <span className="pp-price">{centsMoney(unit * (d.pay ?? 1), true)}<s>{centsMoney(unit * (d.buy ?? 1), true)}</s></span></span>
+                  </button>
+                  <PromoStep n={n} name={`${d.name} de ${p.name}`} onLess={() => removePromo(d, p)} onMore={() => addPromo(d, p)} />
+                </div>
+              )
+            }))}
+          </div>
         </Sheet>
       ) : null}
       {!desktop && !paying && !done && !quoteDone ? (
@@ -420,7 +449,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
       ) : null}
       <div className="scroll">
         <div className={`tiles gtiles pad ${view === 'list' ? 'as-list' : ''}`}>
-          {(cat === 'all' || cat === 'promos') && !quote ? liveCombos.filter((d) => d.name.toLowerCase().includes(q.toLowerCase())).map((d) => {
+          {(cat === 'all' || cat === 'promos') ? liveCombos.filter((d) => d.name.toLowerCase().includes(q.toLowerCase())).map((d) => {
             const l = comboLine(d)
             if (!l) return null
             const n = lines.filter((x) => x.deal_id === d.id).reduce((a, x) => a + x.qty, 0)
@@ -437,7 +466,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
             const g = p.groups.find((x) => isSingle(x) && x.options.length > 1)
             const keys = g ? sizeKeys(g.options.map((o) => o.label)) : []
             const tags = [
-              ...(nxmTag.has(p.id) && !quote ? [{ t: nxmTag.get(p.id)! }] : []),
+              ...(nxmTag.has(p.id) ? [{ t: nxmTag.get(p.id)! }] : []),
               ...(p.sold_out ? [{ t: 'Agotado', w: true }] : []),
               ...(p.show_in_catalog === false ? [{ t: 'Oculto', w: true }] : []),
             ]
@@ -467,12 +496,12 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
           <div className="empty"><Icon name="bag" size={30} /><br />{preorder ? 'Toca los productos del pedido.' : quote ? 'Toca los productos a cotizar.' : 'Toca productos para agregarlos a la venta.'}</div></aside>
       ) : null}
       {quote && ((desktop && lines.length > 0) || (!desktop && paying)) && !quoteDone ? (
-        <QuoteSheet inline={desktop} lines={lines} setLines={setLines} doc={doc} rate={rate} plusTax={plusTax} setPlusTax={setPlusTax} onClose={() => setPaying(false)} busy={busy}
+        <QuoteSheet promo={promo} inline={desktop} lines={lines} setLines={setLines} doc={doc} rate={rate} plusTax={plusTax} setPlusTax={setPlusTax} onClose={() => setPaying(false)} busy={busy}
           initial={form.quote} onForm={(quote) => setForm((f) => ({ ...f, quote }))}
           onSave={async (c) => {
             const id = await run(saveQuoteAction({
               client_name: c.name, client_phone: c.phone, client_email: c.email, status: 'pending', valid_days: c.days, prices_plus_tax: plusTax, custom_fields: [], notes: c.notes,
-              items: lines.map((l) => ({ product_id: l.product_id, title: l.title, description: [...l.opts, l.notes].filter(Boolean).join(' · ') || undefined,
+              items: split(lines).map((l) => ({ product_id: l.product_id, title: l.title, description: [...l.opts, l.notes].filter(Boolean).join(' · ') || undefined,
                 unit_price: fromCents(plusTax ? l.unit : calcLine(l.unit, 1, l.mode, rate).total), qty: String(l.qty), sale_unit: l.saleUnit })),
             }), 'Cotización guardada')
             if (typeof id === 'string') { setQuoteDone(id); setLines([]); setPaying(false) }
@@ -1172,8 +1201,8 @@ function SumRow({ label, onEdit, children }: { label: string; onEdit: () => void
   )
 }
 
-function QuoteSheet({ plusTax, setPlusTax, inline, lines, setLines, doc, rate, busy, onClose, onSave, initial = {}, onForm }: {
-  plusTax: boolean; setPlusTax: (v: boolean) => void
+function QuoteSheet({ plusTax, setPlusTax, inline, lines, setLines, doc, rate, busy, onClose, onSave, initial = {}, onForm, promo }: {
+  plusTax: boolean; setPlusTax: (v: boolean) => void; promo?: Promo
   inline?: boolean; lines: Line[]; setLines: (f: (c: Line[]) => Line[]) => void; doc: { subtotal: number; iva: number; total: number }; rate: number; busy: boolean
   onClose: () => void; onSave: (c: QuoteForm) => void
   initial?: Partial<QuoteForm>; onForm?: (f: QuoteForm) => void
@@ -1199,7 +1228,9 @@ function QuoteSheet({ plusTax, setPlusTax, inline, lines, setLines, doc, rate, b
           <div style={{ minWidth: 0, flex: 1 }}>
             <b>{l.title}</b>
             <small>{[...l.opts, `${centsMoney(l.unit, true)}${unitSuffix(l.saleUnit)}`].join(' · ')}</small>
-            <span className="price" style={{ fontSize: 13.5 }}>{centsMoney(calcLine(l.unit, l.qty, plusTax ? 'plus' : l.mode, rate).total)}</span>
+            <span className="price" style={{ fontSize: 13.5 }}>{centsMoney(calcLine(l.unit, l.qty - (promo?.free[l.key]?.n ?? 0), plusTax ? 'plus' : l.mode, rate).total)}</span>
+            {l.deal_id ? <span className="pos-deal"><Icon name="tag" size={12} /> Combo · precio real <s>{centsMoney(l.list ?? l.unit, true)}</s>{(l.list ?? 0) > l.unit ? <em>Ahorra {centsMoney(((l.list ?? 0) - l.unit) * l.qty, true)}</em> : null}</span> : null}
+            {promo?.free[l.key] ? <span className="pos-deal"><Icon name="tag" size={12} /> {promo.free[l.key].n} gratis · {promo.free[l.key].name}<em>−{centsMoney(calcLine(l.unit, promo.free[l.key].n, plusTax ? 'plus' : l.mode, rate).total, true)}</em></span> : null}
           </div>
           <div className="stp">
             <button onClick={() => step(l.key, l.saleUnit === 'pieza' ? -1 : -l.qty)} aria-label="Quitar"><Icon name={l.saleUnit === 'pieza' && l.qty > 1 ? 'minus' : 'trash'} size={13} /></button>
