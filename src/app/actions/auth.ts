@@ -39,6 +39,8 @@ const inviteSchema = z.object({ token: z.string().min(10), password: z.string().
 export async function acceptInviteAction(_prev: { error?: string } | null, fd: FormData): Promise<{ error?: string }> {
   const p = inviteSchema.safeParse({ token: fd.get('token'), password: fd.get('password') })
   if (!p.success) return { error: p.error.issues[0].message }
+  const again = fd.get('password2')
+  if (typeof again === 'string' && again !== p.data.password) return { error: 'Las contraseñas no coinciden. Escríbelas igual en los dos campos.' }
   if (!(await rateOk('invite', 20, 900))) return { error: TOO_MANY }
   const [inv] = await sql`delete from app_auth.invites where token = ${p.data.token} returning user_id`
   const [u] = inv ? await sql`update auth.users set encrypted_password = extensions.crypt(${p.data.password}, extensions.gen_salt('bf')), updated_at = now()

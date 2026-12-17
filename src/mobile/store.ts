@@ -215,7 +215,12 @@ export async function login(server: string, email: string, password: string): Pr
   }
   set({ server: s })
   try {
-    const d = await api('/api/mobile/login', { method: 'POST', body: JSON.stringify({ email, password }) }, 40_000)
+    const send = (pw: string) => api('/api/mobile/login', { method: 'POST', body: JSON.stringify({ email: email.trim().toLowerCase(), password: pw }) }, 40_000)
+    let d: any
+    try { d = await send(password) } catch (e) {
+      // El teclado a veces agrega un espacio al final de la contraseña: se intenta sin él
+      if ((e as any)?.status === 401 && password !== password.trim() && password.trim()) { d = await send(password.trim()); password = password.trim() } else throw e
+    }
     // Si había una sesión de otro negocio, se descarta lo que no se subió de esa sesión
     const same = state.snap?.business?.id === d.snapshot.business.id
     base = d.snapshot
@@ -228,7 +233,8 @@ export async function login(server: string, email: string, password: string): Pr
     return null
   } catch (e) {
     if (!isNetErr(e)) return (e as Error).message
-    return state.token ? 'Correo o contraseña incorrectos.' : 'Sin conexión. La primera vez se necesita internet.'
+    // Sin respuesta del servidor: no es la contraseña, es la conexión
+    return 'No se pudo conectar con el servidor. Revisa tu internet e inténtalo de nuevo.'
   }
 }
 

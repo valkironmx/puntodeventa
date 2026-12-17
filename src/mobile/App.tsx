@@ -92,7 +92,7 @@ function Login() {
           <Field label="Correo"><input className="inp" type="email" autoComplete="username" inputMode="email" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
           <Field label="Contraseña">
             <div className="m-pass">
-              <input className="inp" type={show ? 'text' : 'password'} autoComplete="current-password" value={pass} onChange={(e) => setPass(e.target.value)} />
+              <input className="inp" type={show ? 'text' : 'password'} autoComplete="current-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={pass} onChange={(e) => setPass(e.target.value)} />
               <button type="button" aria-label={show ? 'Ocultar contraseña' : 'Ver contraseña'} onClick={() => setShow(!show)}><Icon name={show ? 'eyeOff' : 'eye'} size={18} /></button>
             </div>
           </Field>

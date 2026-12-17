@@ -6,6 +6,7 @@ import { getSession, inviteUser, requireSuper } from '@/lib/auth'
 import { errMsg, sql } from '@/lib/db'
 import { isRedirect, type Res } from '@/lib/action'
 import { slugify } from '@/lib/slug'
+import { randomBytes } from 'node:crypto'
 
 const uuid = z.string().uuid()
 
@@ -75,6 +76,17 @@ export async function updateBusinessAdminAction(input: { id: string; plan: strin
     await db((tx) => tx`update public.businesses set plan = ${d.plan}, plan_expires_at = ${d.planExpiresAt}::date,
       status = case when status = 'suspendido' then status else ${statusOf(d.planExpiresAt)} end where id = ${d.id}`)
   })
+}
+
+/** Enlace nuevo para que un usuario del negocio cree o cambie su contraseña (si la olvidó o la escribió mal). */
+export async function passwordLinkAction(businessId: string, userId: string) {
+  const s = await requireSuper()
+  const d = z.object({ b: uuid, u: uuid }).parse({ b: businessId, u: userId })
+  const [m] = await s.db((tx) => tx`select 1 from public.memberships where business_id = ${d.b} and user_id = ${d.u}`)
+  if (!m) throw new Error('Ese usuario no pertenece al negocio')
+  await sql`insert into app_auth.invites (user_id, token) values (${d.u}, ${randomBytes(24).toString('hex')})
+    on conflict (user_id) do update set token = excluded.token`
+  revalidatePath(`/super/negocios/${d.b}`)
 }
 
 /** Suma (o resta) días al vencimiento. Si ya venció, cuenta desde hoy. */
