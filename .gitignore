@@ -31,3 +31,6 @@ android/keystore.properties
 
 # Capturas de referencia del rediseño (pesadas)
 rediseno/capturas/
+
+# Contraseñas de prueba: solo en esta Mac
+CREDENCIALES-LOCAL.md
