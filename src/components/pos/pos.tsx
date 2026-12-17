@@ -92,9 +92,10 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 20000); return () => clearInterval(t) }, [])
   const at = useMemo(() => new Date(now), [now])
-  const liveIds = useMemo(() => new Set(deals.filter((d) => isLive(d, at)).map((d) => d.id)), [deals, at])
+  // Las creadas en el teléfono que aún no se suben no se cobran todavía (el servidor no las conoce)
+  const liveIds = useMemo(() => new Set(deals.filter((d) => !d.id.startsWith('local-') && isLive(d, at)).map((d) => d.id)), [deals, at])
   // 2x1 / 3x2: piezas gratis por partida (también en cotizaciones)
-  const nxm = useMemo(() => (applyNxm(lines.map((l) => ({ key: l.key, product_id: l.product_id, unit: l.unit, qty: l.qty, saleUnit: l.saleUnit, list: l.list, deal_id: l.deal_id })), deals, at)), [lines, deals, at, quote])
+  const nxm = useMemo(() => (applyNxm(lines.map((l) => ({ key: l.key, product_id: l.product_id, unit: l.unit, qty: l.qty, saleUnit: l.saleUnit, list: l.list, deal_id: l.deal_id })), deals.filter((d) => !d.id.startsWith('local-')), at)), [lines, deals, at, quote])
   /** Separa las piezas gratis en su propia partida (precio 0) */
   const split = (ls: Line[]): Line[] => ls.flatMap((l) => {
     const f = nxm.free[l.key] ?? 0
@@ -440,7 +441,7 @@ export function Pos({ products, cats, hasSession, rate, orderTypes, mode, cashie
                 {deals.filter((d) => !liveIds.has(d.id)).map((d) => (
                   <div key={d.id} className="pp-row off">
                     <span className="pp-img"><Icon name="tag" size={22} /></span>
-                    <span className="pp-txt"><b>{d.name} <em>{dealTag(d)}</em></b><small>{dealStatus(d, at).label} · {scheduleText(d)}</small></span>
+                    <span className="pp-txt"><b>{d.name} <em>{dealTag(d)}</em></b><small>{d.id.startsWith('local-') ? 'Se está subiendo: podrás usarla en cuanto haya internet' : `${dealStatus(d, at).label} · ${scheduleText(d)}`}</small></span>
                   </div>
                 ))}
               </div>

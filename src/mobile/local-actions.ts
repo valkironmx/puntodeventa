@@ -184,8 +184,8 @@ const R: Record<string, (s: Snap, a: any[], op: { id: string; at: string; user?:
       items: (d.items ?? []).map((i: any) => { const x = info(i.product_id); return { product_id: i.product_id, qty: i.qty, name: x?.name ?? 'Producto', price: String(x?.sale_price ?? x?.price ?? 0), image: x?.img ?? x?.images?.[0] ?? null } }),
     }
     if (p) p.deals = d.id ? (p.deals ?? []).map((x: any) => (x.id === d.id ? deal : x)) : [...(p.deals ?? []), deal]
-    // En la caja solo se actualiza la que ya existe; una nueva se usa al cobrar en cuanto el servidor le da su número
-    if (s.pos && d.id) s.pos.deals = (s.pos.deals ?? []).map((x: any) => (x.id === d.id ? deal : x))
+    // En la caja: una nueva se ve como "subiendo" y se puede cobrar en cuanto el servidor le da su número
+    if (s.pos) s.pos.deals = d.id ? (s.pos.deals ?? []).map((x: any) => (x.id === d.id ? deal : x)) : [...(s.pos.deals ?? []), deal]
   },
   toggleDealAction(s, [id, active]) {
     const p = pages(s).promociones
